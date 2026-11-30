@@ -322,7 +322,149 @@ def _aturan(silver, gold, manifest, panel):
         f"{selisih_grid} kombinasi berbeda"
     ))
 
+    # 16. Gold nasional terbentuk (tabel_nasional & panel_nasional)
+    nas_wide = gold.get("panel_nasional")
+    nas_long = gold.get("tabel_nasional")
+    nas_ok = (
+        nas_wide is not None
+        and nas_long is not None
+        and len(nas_wide) > 0
+        and len(nas_long) > 0
+    )
+    aturan.append((
+        "gold_nasional_terbentuk",
+        nas_ok,
+        (
+            f"panel_nasional {len(nas_wide)} periode x {len(nas_wide.columns)} kolom, "
+            f"tabel_nasional {len(nas_long)} baris"
+            if nas_ok
+            else "Tabel nasional Gold belum terbentuk"
+        ),
+    ))
+
+    # 17. Keunikan kunci Gold nasional
+    if not nas_ok:
+        aturan.append((
+            "gold_nasional_unik_per_periode",
+            False,
+            "Tabel nasional Gold tidak tersedia",
+        ))
+    else:
+        dup_periode = int(nas_wide.duplicated(["wilayah_kode", "periode", "jenis_periode"]).sum())
+        dup_long = int(nas_long.duplicated(KUNCI).sum())
+        aturan.append((
+            "gold_nasional_unik_per_periode",
+            dup_periode == 0 and dup_long == 0,
+            f"{dup_periode} duplikat periode di wide; {dup_long} duplikat kunci di long",
+        ))
+
+    # 18. Cakupan seluruh seri pada tabel nasional Gold
+    seri_silver = set(silver["seri_kode"].unique())
+    if not nas_ok:
+        aturan.append((
+            "gold_nasional_cakupan_semua_seri",
+            False,
+            "Tabel nasional Gold tidak tersedia",
+        ))
+    else:
+        seri_long = set(nas_long["seri_kode"].unique())
+        kolom_kurang = [k for k in nas_long["kolom_panel"].unique() if k not in nas_wide.columns]
+        seri_tanpa_nilai = []
+        for seri in sorted(seri_silver):
+            cols_seri = nas_long.loc[nas_long["seri_kode"] == seri, "kolom_panel"].unique().tolist()
+            if not cols_seri or not any(c in nas_wide.columns and nas_wide[c].notna().any() for c in cols_seri):
+                seri_tanpa_nilai.append(seri)
+        cakupan_ok = (seri_silver == seri_long) and not kolom_kurang and not seri_tanpa_nilai
+        aturan.append((
+            "gold_nasional_cakupan_semua_seri",
+            cakupan_ok,
+            (
+                f"{len(seri_long)}/{len(seri_silver)} seri tercakup ({len(nas_long['kolom_panel'].unique())} kolom indikator)"
+                if cakupan_ok
+                else f"Seri kurang: {sorted(seri_silver - seri_long)}, kolom kurang: {kolom_kurang}, tanpa nilai: {seri_tanpa_nilai}"
+            ),
+        ))
+
+    # 19. Konsistensi nilai dan asal angka (lineage) tabel nasional Gold
+    if not nas_ok:
+        aturan.append((
+            "gold_nasional_konsistensi_dan_asal",
+            False,
+            "Tabel nasional Gold tidak tersedia",
+        ))
+    else:
+        silver_nas = silver[silver["wilayah_kode"] == 9999].copy()
+        kolom_indikator = nas_long["kolom_panel"].unique().tolist()
+        long_dari_wide = nas_wide.melt(
+            id_vars=["wilayah_kode", "nama_wilayah", "periode", "jenis_periode"],
+            value_vars=kolom_indikator,
+            var_name="kolom_panel",
+            value_name="nilai_wide",
+        ).dropna(subset=["nilai_wide"])
+        gabung = nas_long.merge(
+            long_dari_wide,
+            on=["wilayah_kode", "periode", "jenis_periode", "kolom_panel"],
+            how="outer",
+        )
+        selisih_nilai = gabung[
+            gabung["nilai"].isna()
+            | gabung["nilai_wide"].isna()
+            | ((gabung["nilai"] - gabung["nilai_wide"]).abs() > 1e-12)
+        ]
+        pasangan_nas = nas_long[["_berkas_raw", "_sha256_raw"]].drop_duplicates()
+        lineage_salah = [
+            b for b, h in pasangan_nas.itertuples(index=False) if manifest.get(b) != h
+        ]
+        konsisten_ok = (
+            len(nas_long) == len(silver_nas)
+            and len(long_dari_wide) == len(nas_long)
+            and selisih_nilai.empty
+            and not lineage_salah
+        )
+        aturan.append((
+            "gold_nasional_konsistensi_dan_asal",
+            konsisten_ok,
+            (
+                f"{len(long_dari_wide)}/{len(silver_nas)} nilai cocok 100% (0 selisih) dan "
+                f"{len(pasangan_nas)} berkas asal cocok MANIFEST.csv"
+                if konsisten_ok
+                else f"Selisih nilai: {len(selisih_nilai)}, lineage tidak cocok: {lineage_salah}"
+            ),
+        ))
+
     return aturan
+
+
+def _ringkasan_cakupan_nasional(silver, gold):
+    """Susun ringkasan cakupan semua seri dan asal berkas untuk tabel nasional Gold."""
+    nas_wide = gold.get("panel_nasional")
+    nas_long = gold.get("tabel_nasional")
+    if nas_wide is None or nas_long is None or nas_wide.empty or nas_long.empty:
+        return pd.DataFrame()
+
+    total_periode = int(nas_wide["periode"].nunique())
+    baris = []
+    for (sumber, seri), sub in nas_long.groupby(["sumber", "seri_kode"], sort=True):
+        kelompok = "utama" if sumber == "bps" else "pembanding"
+        n_periode = int(sub["periode"].nunique())
+        baris.append({
+            "kelompok_seri": kelompok,
+            "sumber": sumber,
+            "seri_kode": seri,
+            "jumlah_kolom_panel": int(sub["kolom_panel"].nunique()),
+            "rincian_teramati": ", ".join(sorted(sub["rincian"].unique())),
+            "jumlah_observasi": int(len(sub)),
+            "jumlah_periode": n_periode,
+            "periode_min": sub["periode"].min(),
+            "periode_max": sub["periode"].max(),
+            "total_periode_nasional": total_periode,
+            "persen_cakupan_periode": round(100.0 * n_periode / total_periode, 2),
+            "satuan": ", ".join(sorted(sub["satuan"].unique())),
+            "asal_nilai": ", ".join(sorted(sub["asal_nilai"].unique())),
+            "_berkas_raw": "; ".join(sorted(sub["_berkas_raw"].unique())),
+            "_sha256_raw": "; ".join(sorted(sub["_sha256_raw"].unique())),
+        })
+    return pd.DataFrame(baris).sort_values(["kelompok_seri", "sumber", "seri_kode"], ascending=[False, True, True]).reset_index(drop=True)
 
 
 def jalankan(silver, gold):
@@ -370,6 +512,34 @@ def jalankan(silver, gold):
                 f"| {r['seri_kode']} | {int(r['sel_grid'])} "
                 f"| {int(r['sel_terisi'])} | {int(r['sel_kosong'])} "
                 f"| {r['persen_lengkap']:.2f}% |"
+            )
+
+    cakupan_nasional = _ringkasan_cakupan_nasional(silver, gold)
+    if not cakupan_nasional.empty:
+        cakupan_nasional.to_csv(
+            REPORTS / "cakupan_nasional.csv",
+            index=False,
+            lineterminator="\n",
+        )
+
+    baris += [
+        "",
+        "## Cakupan seri dan asal angka tabel nasional Gold",
+        "",
+        "Sumber: `data/gold/panel_nasional.parquet`, `data/gold/tabel_nasional.parquet`, dan `reports/cakupan_nasional.csv`.",
+        "",
+        "| Kelompok | Sumber | Seri | Kolom | Observasi | Periode | Cakupan periode | Berkas asal (`_berkas_raw`) |",
+        "|---|---|---|---:|---:|---|---:|---|",
+    ]
+    if cakupan_nasional.empty:
+        baris.append("| Belum tersedia | - | - | - | - | - | - | - |")
+    else:
+        for _, r in cakupan_nasional.iterrows():
+            baris.append(
+                f"| {r['kelompok_seri']} | {r['sumber']} | `{r['seri_kode']}` | "
+                f"{int(r['jumlah_kolom_panel'])} | {int(r['jumlah_observasi'])} | "
+                f"{r['periode_min']}–{r['periode_max']} ({int(r['jumlah_periode'])}/{int(r['total_periode_nasional'])}) | "
+                f"{r['persen_cakupan_periode']:.2f}% | `{r['_berkas_raw']}` |"
             )
 
     baris += [

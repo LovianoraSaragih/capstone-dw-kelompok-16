@@ -97,10 +97,48 @@ karena snapshot DSD tidak memuat codelist/label kode (keputusan K-004).
 | data/gold/panel_provinsi_long.parquet | 731 | 17 |
 | data/gold/kelengkapan_panel.parquet | 28 | 10 |
 | data/gold/papua_historis.parquet | 46 | 19 |
-| data/gold/tabel_nasional.parquet | 360 | 18 |
+| data/gold/tabel_nasional.parquet | 360 | 19 |
+| data/gold/panel_nasional.parquet | 34 | 32 |
 | data/gold/rekonsiliasi_nasional.parquet | 238 | 26 |
 
-Panel Gold hanya memuat observasi BPS provinsi; seluruh rincian dan periode yang tersedia dipertahankan tanpa agregasi atau imputasi. Empat penanda anomali tetap dibawa ke Gold. ILOSTAT dan WDI tetap tersedia di Silver sebagai data pembanding.
+### Kamus Kolom `data/gold/panel_nasional.parquet`
+
+Tabel nasional menyandingkan seri utama BPS dan pembanding nasional (WDI & ILOSTAT) pada `wilayah_kode = 9999` (34 periode, 32 kolom).
+Sel tanpa observasi dipertahankan kosong (`NaN`) tanpa imputasi; rincian `var2016` (`air_minum`, `fasilitas_kesehatan`, `sanitasi`) tidak digabung menjadi satu indeks (`mobilitas` memiliki 0 observasi pada datacontent).
+
+| Kolom / pola | Tipe kamus | Dtype aktual | Satuan | Boleh kosong | Cakupan / nilai sah | Asal | Keterangan |
+|---|---|---|---|---|---|---|---|
+| `wilayah_kode` | int | `int64` | kode baku | tidak | 9999 | Silver wilayah_kode=9999 | Kode wilayah nasional Indonesia |
+| `nama_wilayah` | string | `str` | — | tidak | Indonesia | K-001, K-013 | Nama wilayah nasional diseragamkan menjadi Indonesia |
+| `periode` | string | `str` | tahun | tidak | 1984–2026 (34 tahun teramati) | Silver periode | Tahun observasi 4 digit tanpa pengisian tahun kosong |
+| `jenis_periode` | string | `str` | — | tidak | tahun | K-012 | Granulasi waktu tahunan |
+| `var2011_total` | float | `float64` | persen | ya | 0–100 (2018–2023) | BPS var2011 (total) | Proporsi penduduk di bawah 50% median pendapatan |
+| `var2016_air_minum` | float | `float64` | persen | ya | 0–100 (2019–2023) | BPS var2016 (air_minum) | Proporsi rumah tangga akses air minum layak |
+| `var2016_fasilitas_kesehatan` | float | `float64` | persen | ya | 0–100 (2019–2023) | BPS var2016 (fasilitas_kesehatan) | Proporsi rumah tangga akses fasilitas kesehatan dasar |
+| `var2016_sanitasi` | float | `float64` | persen | ya | 0–100 (2019–2023) | BPS var2016 (sanitasi) | Proporsi rumah tangga akses sanitasi dasar |
+| `var1254_total` | float | `float64` | persen | ya | 0–100 (2015–2016) | BPS var1254 (total) | Total pendapatan pemerintah sebagai proporsi terhadap PDB |
+| `SI.DST.50MD_total` | float | `float64` | persen | ya | 0–100 (1984–2025) | WDI SI.DST.50MD (total) | Pembanding proporsi penduduk di bawah 50% median pendapatan |
+| `SI.POV.DDAY_total` | float | `float64` | persen | ya | 0–100 (1984–2025) | WDI SI.POV.DDAY (total) | Pembanding kemiskinan ekstrem $3.00/hari PPP 2021 |
+| `SDG_0111_SEX_AGE_RT_*` | float | `float64` | persen | ya | 0–100 (2000–2025; 9 kolom rincian) | ILOSTAT SDG_0111_SEX_AGE_RT | Pembanding tingkat kemiskinan pekerja menurut SEX dan AGE |
+| `SDG_0131_SEX_SOC_RT_*` | float | `float64` | persen | ya | 0–100 (2002–2022; 11 kolom rincian) | ILOSTAT SDG_0131_SEX_SOC_RT | Pembanding cakupan perlindungan sosial menurut SEX dan SOC |
+| `SDG_1041_NOC_RT_total` | float | `float64` | persen | ya | 0–100 (2004–2026) | ILOSTAT SDG_1041_NOC_RT (total) | Pembanding porsi pendapatan tenaga kerja terhadap PDB |
+
+### Asal Angka (Lineage) Keluaran Nasional Gold
+
+Setiap nilai pada `data/gold/panel_nasional.parquet` dipetakan 1-ke-1 ke `data/gold/tabel_nasional.parquet` melalui kunci `(periode, kolom_panel)` beserta kolom `asal_nilai`, `_berkas_raw`, dan `_sha256_raw`:
+
+| Kelompok | Sumber | Seri | Kolom di `panel_nasional` | Observasi | Periode | Berkas mentah (`_berkas_raw`) | SHA256 (`_sha256_raw`) |
+|---|---|---|---|---:|---|---|---|
+| utama | bps | `var1254` | 1 kolom | 2 | 2015–2016 | `bps/2026-10-20/json/sdg17_17_1_1_v1254.json` | `0bdc1b62f4a7ec0d96175254a4a4e0df7421b3ee89e0d08fd29a5b878d67c531` |
+| utama | bps | `var2011` | 1 kolom | 6 | 2018–2023 | `bps/2026-10-20/json/sdg10_10_2_1_v2011.json` | `6ce652c5f1a982a33d89b625211b9610d718da9afe6258012821f185ed24da9c` |
+| utama | bps | `var2016` | 3 kolom | 15 | 2019–2023 | `bps/2026-10-20/json/sdg1_1_4_1_v2016.json` | `acba9b5b1f38380ed9863e469f6561d93517e9f5b1d920217f2c39df75f5d284` |
+| pembanding | ilostat | `SDG_0111_SEX_AGE_RT` | 9 kolom | 218 | 2000–2025 | `ilostat/2026-10-20/data/DF_SDG_0111_SEX_AGE_RT.csv` | `458f8cab8eb810c52df5dccc9e61011140bc13309962d22abf1120bf7cf266cb` |
+| pembanding | ilostat | `SDG_0131_SEX_SOC_RT` | 11 kolom | 30 | 2002–2022 | `ilostat/2026-10-20/data/DF_SDG_0131_SEX_SOC_RT.csv` | `91ba6f705812d6b0ba24f626094bb90f9c9957316280ef405ef8dcf255eafdb2` |
+| pembanding | ilostat | `SDG_1041_NOC_RT` | 1 kolom | 23 | 2004–2026 | `ilostat/2026-10-20/data/DF_SDG_1041_NOC_RT.csv` | `090033aba4597bdb3f949a2abdffc129698b0d32a8d88e3cbf29be216f655f6c` |
+| pembanding | wdi | `SI.DST.50MD` | 1 kolom | 33 | 1984–2025 | `wdi/2026-10-20/data/kelompok-06-hal-01.json` | `71851285cf2e3d256a725a283af5b4c2966faf853f90c420c333e9550ed5c235` |
+| pembanding | wdi | `SI.POV.DDAY` | 1 kolom | 33 | 1984–2025 | `wdi/2026-10-20/data/kelompok-06-hal-01.json` | `71851285cf2e3d256a725a283af5b4c2966faf853f90c420c333e9550ed5c235` |
+
+Panel provinsi Gold berisi 731 observasi BPS dari 32 provinsi yang memiliki padanan historis (panel lebar 304 baris × 28 kolom; panel panjang 731 baris × 15 kolom). Empat penanda anomali tetap dibawa ke Gold. Tabel nasional Gold (`panel_nasional.parquet` dan `tabel_nasional.parquet`) menyandingkan seluruh 8 seri (3 seri utama BPS dan 5 seri pembanding WDI/ILOSTAT) pada `wilayah_kode = 9999` per periode tanpa agregasi atau imputasi.
 
 ## Kolom Turunan Gold `data/gold/panel_provinsi.parquet`
 

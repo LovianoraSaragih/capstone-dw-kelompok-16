@@ -152,6 +152,7 @@ def jalankan(silver):
     """Menjalankan pengolahan Gold, tabel nasional, rekonsiliasi, dan SQL."""
     hasil = panel.jalankan(silver)
     hasil["tabel_nasional"] = nasional.jalankan(silver)
+    hasil["panel_nasional"] = nasional.bentuk_panel_nasional(hasil["tabel_nasional"])
     hasil["rekonsiliasi_nasional"] = rekonsiliasi.jalankan(hasil["tabel_nasional"])
     hasil["sql"] = sql.jalankan(silver)
     return hasil
