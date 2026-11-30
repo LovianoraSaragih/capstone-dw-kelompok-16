@@ -18,6 +18,7 @@ from src.common.skema import periksa_silver
 from src.gold.nasional import KUNCI_NASIONAL
 from src.gold.panel import KUNCI_PANEL
 from src.gold.rekonsiliasi import KATEGORI
+from src.gold.turunan import KOLOM_ASLI, KOLOM_TURUNAN
 
 from . import dokumentasi
 
@@ -80,7 +81,37 @@ def _aturan(silver, gold, manifest):
         ),
     ))
 
-    # 7: Kunci panel Gold unik (wilayah_kode, periode, indikator) & kunci panel lebar unik
+    # 7: Nilai asli tetap ada di panel Gold
+    if panel is None or panel.empty:
+        aturan.append(("gold_nilai_asli_utuh", False, "Panel Gold tidak ada"))
+    else:
+        kurang_asli = [k for k in KOLOM_ASLI if k not in panel.columns]
+        aturan.append((
+            "gold_nilai_asli_utuh",
+            not kurang_asli,
+            (
+                "Seluruh kolom nilai asli tersedia"
+                if not kurang_asli
+                else f"Kolom nilai asli hilang: {kurang_asli}"
+            ),
+        ))
+
+    # 8: Seluruh kolom turunan tersedia di panel Gold
+    if panel is None or panel.empty:
+        aturan.append(("gold_turunan_lengkap", False, "Panel Gold tidak ada"))
+    else:
+        kurang_turunan = [k for k in KOLOM_TURUNAN if k not in panel.columns]
+        aturan.append((
+            "gold_turunan_lengkap",
+            not kurang_turunan,
+            (
+                f"{len(KOLOM_TURUNAN)} kolom turunan tersedia"
+                if not kurang_turunan
+                else f"Kolom turunan hilang: {kurang_turunan}"
+            ),
+        ))
+
+    # 9: Kunci panel Gold unik (wilayah_kode, periode, indikator) & kunci panel lebar unik
     if panjang is None or panel is None:
         aturan.append(("gold_kunci_panel_unik", False, "panel Gold tidak tersedia"))
     else:
@@ -92,7 +123,7 @@ def _aturan(silver, gold, manifest):
             f"{dup_long} duplikat panel panjang, {dup_wide} duplikat panel lebar",
         ))
 
-    # 8: Satuan satu per indikator pada panel Gold
+    # 10: Satuan satu per indikator pada panel Gold
     if panjang is None or "satuan" not in panjang.columns:
         aturan.append(("gold_satuan_satu_per_indikator", False, "kolom satuan tidak tersedia di panel Gold"))
     else:
@@ -104,7 +135,7 @@ def _aturan(silver, gold, manifest):
             f"{len(lebih_satu)} indikator punya >1 satuan",
         ))
 
-    # 9: Setiap sel Gold punya pasangan di Silver
+    # 11: Setiap sel Gold punya pasangan di Silver
     if panjang is None:
         aturan.append(("gold_sel_berpasangan_silver", False, "panel_provinsi_long tidak tersedia"))
     else:
@@ -127,14 +158,14 @@ def _aturan(silver, gold, manifest):
             f"{tanpa_pasangan_silver} sel tanpa pasangan di Silver, {selisih_nilai} sel berbeda nilai",
         ))
 
-    # 10: Kunci tabel nasional unik
+    # 12: Kunci tabel nasional unik
     if nasional is None:
         aturan.append(("gold_nasional_kunci_unik", False, "tabel_nasional tidak tersedia"))
     else:
         dup_nas = int(nasional.duplicated(KUNCI_NASIONAL).sum())
         aturan.append(("gold_nasional_kunci_unik", dup_nas == 0, f"{dup_nas} duplikat kunci nasional"))
 
-    # 11: Setiap baris rekonsiliasi berpasangan punya kategori sah & tanpa kategori untuk non-pasangan
+    # 13: Setiap baris rekonsiliasi berpasangan punya kategori sah & tanpa kategori untuk non-pasangan
     if rekon is None:
         aturan.append(("gold_rekonsiliasi_kategori_valid", False, "rekonsiliasi_nasional tidak tersedia"))
     else:
