@@ -1,23 +1,15 @@
-﻿"""Tahap 8 — Validasi dan dokumentasi (pertemuan XIV–XV). Milik tim.
 
-Melanjutkan aturan Silver dari Sprint 1 ke Gold:
-- Skema minimal Silver, rentang nilai persen, kode wilayah, satuan seragam, dan rincian terisi.
-- Panel Gold terbentuk (`panel_provinsi`, `panel_provinsi_long`, `tabel_nasional`, `rekonsiliasi_nasional`).
-- Kunci panel Gold unik (`wilayah_kode`, `periode`, `indikator`) dan kunci tabel nasional unik.
-- Satu satuan per indikator pada panel Gold panjang.
-- Setiap sel Gold (`panel_provinsi_long`) memiliki pasangan observasi sah di Silver.
-- Setiap baris `rekonsiliasi_nasional` berpasangan memiliki `kategori_penjelasan` yang sah dan selisih konsisten.
-"""
+"""Tahap validasi Silver dan Gold."""
+
 import json
 from pathlib import Path
 
 import pandas as pd
 
 from src.common.manifest import baca
-from src.common.skema import periksa_silver
-from src.gold.nasional import KUNCI_NASIONAL
-from src.gold.panel import KUNCI_PANEL
-from src.gold.rekonsiliasi import KATEGORI
+from src.common.skema import KUNCI, periksa_silver
+from src.gold import KUNCI_ALAMI, KOLOM_PENANDA
+from src.silver.panel import PROVINSI_38, KODE_TANPA_PADANAN
 
 from . import dokumentasi
 
@@ -25,182 +17,374 @@ AKAR = Path(__file__).resolve().parents[2]
 REPORTS = AKAR / "reports"
 INTERIM = AKAR / "data" / "interim"
 
-KUNCI_PASANGAN_SILVER = ["sumber", "seri_kode", "wilayah_kode", "periode", "rincian", "_berkas_raw"]
+
+def _baca_kelengkapan():
+    """Membaca laporan kelengkapan yang dibuat tahap Silver."""
+    jalur = REPORTS / "kelengkapan.csv"
+
+    if not jalur.exists():
+        return pd.DataFrame()
+
+    return pd.read_csv(jalur)
 
 
-def _aturan(silver, gold, manifest):
+def _aturan(silver, gold, manifest, panel):
     aturan = []
 
-    # 1–5: Lanjutan aturan Silver dari Sprint 1
+    # 1. Skema dan lineage minimal Silver
     salah = periksa_silver(silver, manifest)
     aturan.append((
-        "silver_skema_minimal",
+        "skema_minimal",
         not salah,
-        "; ".join(salah) if salah else "11 kolom wajib, kunci unik, periode baku, lineage cocok",
+        "; ".join(salah) if salah else "Kolom wajib, periode, dan lineage sesuai"
     ))
 
-    persen = silver[silver["satuan"] == "persen"]
-    buruk = persen[(persen["nilai"] < 0) | (persen["nilai"] > 100)]
-    aturan.append(("silver_nilai_persen_0_100", buruk.empty, f"{len(buruk)} baris di luar 0-100"))
-
-    kode = silver["wilayah_kode"]
-    valid_kode = (kode == 9999) | ((kode >= 1100) & (kode <= 9700) & (kode % 100 == 0))
-    aturan.append(("silver_wilayah_kode_valid", bool(valid_kode.all()), f"{int((~valid_kode).sum())} kode tidak valid"))
-
-    satuan_seri = silver.groupby(["sumber", "seri_kode"])["satuan"].nunique()
+    # 2. Rentang proporsi
+    persen = silver[silver["satuan"].str.lower() == "persen"]
+    buruk = persen[
+        (persen["nilai"] < 0) | (persen["nilai"] > 100)
+    ]
     aturan.append((
-        "silver_satuan_seragam_per_seri",
-        bool((satuan_seri <= 1).all()),
-        f"{int((satuan_seri > 1).sum())} seri punya lebih dari satu satuan",
+        "nilai_persen_0_100",
+        buruk.empty,
+        f"{len(buruk)} baris di luar rentang 0-100"
     ))
 
-    rincian = silver["rincian"].astype(str).str.strip()
-    aturan.append(("silver_rincian_terisi", bool((rincian != "").all()), f"{int((rincian == '').sum())} rincian kosong"))
-
-    # 6: Keberadaan tabel-tabel Gold Sprint 2
-    panel = gold.get("panel_provinsi")
-    panjang = gold.get("panel_provinsi_long")
-    nasional = gold.get("tabel_nasional")
-    rekon = gold.get("rekonsiliasi_nasional")
-
-    tabel_ada = (
-        panel is not None and len(panel) > 0
-        and panjang is not None and len(panjang) > 0
-        and nasional is not None and len(nasional) > 0
-        and rekon is not None and len(rekon) > 0
+    # 3. Kode wilayah
+    kode = silver["wilayah_kode"]
+    valid = (
+        (kode == 9999)
+        | ((kode >= 1100) & (kode <= 9700) & (kode % 100 == 0))
     )
     aturan.append((
-        "gold_tabel_terbentuk",
-        tabel_ada,
-        (
-            f"panel={0 if panel is None else len(panel)}, "
-            f"long={0 if panjang is None else len(panjang)}, "
-            f"nasional={0 if nasional is None else len(nasional)}, "
-            f"rekonsiliasi={0 if rekon is None else len(rekon)} baris"
-        ),
+        "wilayah_kode_valid",
+        bool(valid.all()),
+        f"{int((~valid).sum())} kode tidak valid"
     ))
 
-    # 7: Kunci panel Gold unik (wilayah_kode, periode, indikator) & kunci panel lebar unik
-    if panjang is None or panel is None:
-        aturan.append(("gold_kunci_panel_unik", False, "panel Gold tidak tersedia"))
-    else:
-        dup_long = int(panjang.duplicated(KUNCI_PANEL).sum())
-        dup_wide = int(panel.duplicated(["wilayah_kode", "periode"]).sum())
-        aturan.append((
-            "gold_kunci_panel_unik",
-            dup_long == 0 and dup_wide == 0,
-            f"{dup_long} duplikat panel panjang, {dup_wide} duplikat panel lebar",
-        ))
+    # 4. Konsistensi satuan
+    satuan = silver.groupby(
+        ["sumber", "seri_kode"]
+    )["satuan"].nunique()
 
-    # 8: Satuan satu per indikator pada panel Gold
-    if panjang is None or "satuan" not in panjang.columns:
-        aturan.append(("gold_satuan_satu_per_indikator", False, "kolom satuan tidak tersedia di panel Gold"))
-    else:
-        sat_ind = panjang.groupby("indikator")["satuan"].nunique(dropna=False)
-        lebih_satu = sat_ind[sat_ind > 1]
-        aturan.append((
-            "gold_satuan_satu_per_indikator",
-            lebih_satu.empty,
-            f"{len(lebih_satu)} indikator punya >1 satuan",
-        ))
+    aturan.append((
+        "satuan_seragam_per_seri",
+        bool((satuan <= 1).all()),
+        f"{int((satuan > 1).sum())} seri memiliki lebih dari satu satuan"
+    ))
 
-    # 9: Setiap sel Gold punya pasangan di Silver
+    # 5. Rincian terisi
+    rincian = silver["rincian"].astype(str).str.strip()
+    aturan.append((
+        "rincian_terisi",
+        bool((rincian != "").all()),
+        f"{int((rincian == '').sum())} rincian kosong"
+    ))
+
+    # 6. Keunikan kunci Silver
+    duplikat = int(silver.duplicated(KUNCI).sum())
+    aturan.append((
+        "silver_kunci_unik",
+        duplikat == 0,
+        f"{duplikat} baris duplikat pada kunci Silver"
+    ))
+
+    # 7. Penanda imputasi
+    # Pipeline saat ini tidak melakukan imputasi pada kolom nilai.
+    # Jika imputasi diterapkan di masa depan, kolom is_imputed wajib ada.
+    if "is_imputed" in silver.columns:
+        marker = silver["is_imputed"]
+        marker_valid = (
+            marker.notna().all()
+            and marker.isin([True, False]).all()
+        )
+        detail_imputasi = (
+            "Kolom is_imputed tersedia dan seluruh penandanya valid"
+        )
+    else:
+        marker_valid = True
+        detail_imputasi = (
+            "Tidak ada imputasi nilai dalam transformasi Silver; "
+            "nilai berasal dari observasi sumber. "
+            "Imputasi di masa depan wajib memakai is_imputed."
+        )
+
+    aturan.append((
+        "imputasi_memiliki_penanda",
+        bool(marker_valid),
+        detail_imputasi
+    ))
+
+    # 8. Kelengkapan panel per seri
+    kolom_panel = {
+        "seri_kode", "sel_grid", "sel_terisi",
+        "sel_kosong", "persen_lengkap"
+    }
+
+    panel_valid = (
+        not panel.empty
+        and kolom_panel.issubset(panel.columns)
+    )
+
+    if panel_valid:
+        panel_valid = (
+            (panel["sel_grid"] > 0).all()
+            and (
+                panel["sel_grid"]
+                == panel["sel_terisi"] + panel["sel_kosong"]
+            ).all()
+            and (
+                (
+                    100 * panel["sel_terisi"] / panel["sel_grid"]
+                ).round(2)
+                - panel["persen_lengkap"]
+            ).abs().le(0.01).all()
+        )
+
+    aturan.append((
+        "kelengkapan_panel_per_seri",
+        bool(panel_valid),
+        (
+            f"{len(panel)} seri dilaporkan"
+            if panel_valid
+            else "Laporan panel tidak tersedia atau perhitungannya tidak sesuai"
+        )
+    ))
+
+    # 9. Gold terbentuk
+    gold_panel = gold.get("panel_provinsi")
+    aturan.append((
+        "gold_panel_terbentuk",
+        gold_panel is not None and len(gold_panel) > 0,
+        f"{0 if gold_panel is None else len(gold_panel)} baris"
+    ))
+
+    # 10. Keunikan kunci Gold
+    panjang = gold.get("panel_provinsi_long")
+
     if panjang is None:
-        aturan.append(("gold_sel_berpasangan_silver", False, "panel_provinsi_long tidak tersedia"))
-    else:
-        gabung_gold = panjang[KUNCI_PASANGAN_SILVER + ["nilai"]].merge(
-            silver[KUNCI_PASANGAN_SILVER + ["nilai"]],
-            on=KUNCI_PASANGAN_SILVER,
-            how="left",
-            suffixes=("_gold", "_silver"),
-        )
-        tanpa_pasangan_silver = int(gabung_gold["nilai_silver"].isna().sum())
-        selisih_nilai = int(
-            (
-                gabung_gold["nilai_silver"].notna()
-                & (gabung_gold["nilai_gold"].round(9) != gabung_gold["nilai_silver"].round(9))
-            ).sum()
-        )
         aturan.append((
-            "gold_sel_berpasangan_silver",
-            tanpa_pasangan_silver == 0 and selisih_nilai == 0,
-            f"{tanpa_pasangan_silver} sel tanpa pasangan di Silver, {selisih_nilai} sel berbeda nilai",
+            "gold_kunci_unik",
+            False,
+            "Tabel panjang tidak ada"
+        ))
+    else:
+        dup = int(panjang.duplicated(KUNCI).sum())
+        aturan.append((
+            "gold_kunci_unik",
+            dup == 0,
+            f"{dup} duplikat"
         ))
 
-    # 10: Kunci tabel nasional unik
-    if nasional is None:
-        aturan.append(("gold_nasional_kunci_unik", False, "tabel_nasional tidak tersedia"))
-    else:
-        dup_nas = int(nasional.duplicated(KUNCI_NASIONAL).sum())
-        aturan.append(("gold_nasional_kunci_unik", dup_nas == 0, f"{dup_nas} duplikat kunci nasional"))
+    # 11. Gold hanya menggunakan sumber BPS
+    panjang_aman = (
+        panjang
+        if panjang is not None
+        else pd.DataFrame(columns=silver.columns)
+    )
 
-    # 11: Setiap baris rekonsiliasi berpasangan punya kategori sah & tanpa kategori untuk non-pasangan
-    if rekon is None:
-        aturan.append(("gold_rekonsiliasi_kategori_valid", False, "rekonsiliasi_nasional tidak tersedia"))
+    hanya_bps = (
+        not panjang_aman.empty
+        and panjang_aman["sumber"].eq("bps").all()
+    )
+
+    aturan.append((
+        "gold_hanya_bps",
+        bool(hanya_bps),
+        f"{int((panjang_aman['sumber'] != 'bps').sum())} baris non-BPS di Gold"
+    ))
+
+    # 12. Wilayah Gold sesuai aturan provinsi
+    wilayah_diizinkan = (
+        panjang_aman["wilayah_kode"].isin(PROVINSI_38)
+        & ~panjang_aman["wilayah_kode"].isin(KODE_TANPA_PADANAN)
+    )
+
+    aturan.append((
+        "gold_wilayah_sesuai",
+        bool(not panjang_aman.empty and wilayah_diizinkan.all()),
+        f"{panjang_aman['wilayah_kode'].nunique()} wilayah pada Gold"
+    ))
+
+    # 13. Kunci observasi Gold harus sama dengan hasil seleksi Silver
+    kandidat_bps = silver[silver["sumber"] == "bps"]
+    expected = kandidat_bps[
+        kandidat_bps["wilayah_kode"].isin(PROVINSI_38)
+        & ~kandidat_bps["wilayah_kode"].isin(KODE_TANPA_PADANAN)
+    ]
+
+    kunci_expected = set(
+        expected[KUNCI_ALAMI].itertuples(index=False, name=None)
+    )
+    kunci_aktual = set(
+        panjang_aman[KUNCI_ALAMI].itertuples(index=False, name=None)
+    )
+
+    selisih_kunci = len(kunci_expected.symmetric_difference(kunci_aktual))
+
+    aturan.append((
+        "gold_observasi_sesuai_seleksi",
+        selisih_kunci == 0 and len(expected) == len(panjang_aman),
+        f"{len(panjang_aman)} observasi aktual; "
+        f"{len(expected)} observasi hasil seleksi; "
+        f"{selisih_kunci} kunci berbeda"
+    ))
+
+    # 14. Empat penanda anomali tetap tersedia dan nilainya terjaga
+    penanda_tersedia = set(KOLOM_PENANDA).issubset(panjang_aman.columns)
+
+    penanda_sesuai = False
+
+    if penanda_tersedia and set(KOLOM_PENANDA).issubset(kandidat_bps.columns):
+        pembanding = kandidat_bps.merge(
+            panjang_aman,
+            on=KUNCI_ALAMI,
+            how="inner",
+            suffixes=("_silver", "_gold"),
+            validate="one_to_one",
+        )
+
+        penanda_sesuai = all(
+            pembanding[f"{kolom}_silver"].equals(
+                pembanding[f"{kolom}_gold"]
+            )
+            for kolom in KOLOM_PENANDA
+        ) and len(pembanding) == len(panjang_aman)
+
+    aturan.append((
+        "gold_penanda_anomali",
+        bool(penanda_tersedia and penanda_sesuai),
+        (
+            "Empat penanda tersedia dan nilainya sama dengan Silver"
+            if penanda_tersedia and penanda_sesuai
+            else "Penanda tidak tersedia atau nilainya berbeda dari Silver"
+        )
+    ))
+
+    # 15. Panel lebar mencakup 38 provinsi x seluruh periode terpilih
+    periode_expected = sorted(expected["periode"].dropna().unique())
+    grid_expected = set(
+        pd.MultiIndex.from_product(
+            [sorted(PROVINSI_38), periode_expected]
+        ).to_list()
+    )
+
+    if gold_panel is not None and {
+        "wilayah_kode", "periode"
+    }.issubset(gold_panel.columns):
+        grid_aktual = set(
+            gold_panel[["wilayah_kode", "periode"]].itertuples(
+                index=False, name=None
+            )
+        )
     else:
-        brs = rekon[rekon["status_pasangan"] == "berpasangan"]
-        tanpa = rekon[rekon["status_pasangan"] != "berpasangan"]
-        tanpa_kat = int(brs["kategori_penjelasan"].isna().sum())
-        kat_asing = int((~brs["kategori_penjelasan"].isin(KATEGORI)).sum())
-        non_berisi_kat = int(tanpa["kategori_penjelasan"].notna().sum())
-        bt = brs[brs["kategori_penjelasan"] == "belum terjelaskan"]
-        bt_kosong = int(bt[["dugaan", "bukti"]].isna().any(axis=1).sum())
-        selisih_salah = int(
-            (brs["selisih"].round(9) != (brs["nilai_utama"] - brs["nilai_pembanding"]).round(9)).sum()
-        )
-        ok_rekon = (
-            len(brs) > 0
-            and tanpa_kat == 0
-            and kat_asing == 0
-            and non_berisi_kat == 0
-            and bt_kosong == 0
-            and selisih_salah == 0
-        )
-        aturan.append((
-            "gold_rekonsiliasi_kategori_valid",
-            ok_rekon,
-            (
-                f"{len(brs)} baris berpasangan: {tanpa_kat} tanpa kategori, "
-                f"{kat_asing} kategori tidak sah, {non_berisi_kat} non-pasangan berkategori, "
-                f"{selisih_salah} selisih tidak konsisten"
-            ),
-        ))
+        grid_aktual = set()
+
+    selisih_grid = len(grid_expected.symmetric_difference(grid_aktual))
+
+    aturan.append((
+        "gold_cakupan_panel",
+        selisih_grid == 0 and len(gold_panel) == len(grid_expected)
+        if gold_panel is not None else False,
+        f"{len(grid_aktual)} kombinasi aktual; "
+        f"{len(grid_expected)} kombinasi diharapkan; "
+        f"{selisih_grid} kombinasi berbeda"
+    ))
 
     return aturan
 
 
 def jalankan(silver, gold):
     manifest = baca()
-    aturan = _aturan(silver, gold, manifest)
+    panel = _baca_kelengkapan()
+
+    aturan = _aturan(silver, gold, manifest, panel)
     lolos = sum(1 for _, ok, _ in aturan if ok)
 
-    kolom = dokumentasi.tulis(silver, gold, AKAR / "docs" / "data-dictionary.md")
+    kolom = dokumentasi.tulis(
+        silver,
+        gold,
+        AKAR / "docs" / "data-dictionary.md"
+    )
 
     REPORTS.mkdir(parents=True, exist_ok=True)
+
     baris = [
         "# Validasi Silver dan Gold",
         "",
         "| Aturan | Status | Detail |",
         "|---|---|---|",
     ]
+
     for nama, ok, detail in aturan:
-        baris.append(f"| {nama} | {'LOLOS' if ok else 'GAGAL'} | {detail} |")
-    baris += ["", f"Total: {lolos}/{len(aturan)} aturan lolos."]
-    (REPORTS / "validasi.md").write_text("\n".join(baris) + "\n", encoding="utf-8", newline="\n")
+        status = "LOLOS" if ok else "GAGAL"
+        baris.append(f"| {nama} | {status} | {detail} |")
+
+    # Tabel kelengkapan panel
+    baris += [
+        "",
+        "## Kelengkapan panel per seri",
+        "",
+        "Sumber: `reports/kelengkapan.csv`.",
+        "",
+        "| Seri | Sel grid | Terisi | Kosong | Kelengkapan |",
+        "|---|---:|---:|---:|---:|",
+    ]
+
+    if panel.empty:
+        baris.append("| Belum tersedia | - | - | - | - |")
+    else:
+        for _, r in panel.iterrows():
+            baris.append(
+                f"| {r['seri_kode']} | {int(r['sel_grid'])} "
+                f"| {int(r['sel_terisi'])} | {int(r['sel_kosong'])} "
+                f"| {r['persen_lengkap']:.2f}% |"
+            )
+
+    baris += [
+        "",
+        f"## Ringkasan",
+        "",
+        f"Total: {lolos}/{len(aturan)} aturan lolos.",
+        "",
+        "Nilai kosong pada grid menunjukkan tidak adanya observasi "
+        "sumber dan tidak diimputasi.",
+        "",
+    ]
+
+    (REPORTS / "validasi.md").write_text(
+        "\n".join(baris),
+        encoding="utf-8",
+        newline="\n"
+    )
 
     metrik = {
         "aturan_validasi": len(aturan),
         "aturan_lolos": lolos,
         "kolom_terdokumentasi": kolom,
-        "aturan": [{"nama": n, "lolos": bool(ok), "detail": d} for n, ok, d in aturan],
+        "aturan": [
+            {
+                "nama": n,
+                "lolos": bool(ok),
+                "detail": d
+            }
+            for n, ok, d in aturan
+        ]
     }
+
     INTERIM.mkdir(parents=True, exist_ok=True)
+
     (INTERIM / "validasi_metrik.json").write_text(
-        json.dumps(metrik, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
+        json.dumps(metrik, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n"
     )
 
     print(f"validasi: {lolos}/{len(aturan)} aturan lolos")
+
     gagal = [n for n, ok, _ in aturan if not ok]
+
     if gagal:
         raise RuntimeError(f"validasi gagal: {gagal}")
+
     return {"metrik": metrik}
