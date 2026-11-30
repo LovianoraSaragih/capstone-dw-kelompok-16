@@ -141,16 +141,28 @@ def _tabel_seri(silver):
         )
     return baris
 
-
 def _tabel_gold(gold):
     baris = [
         "| Tabel | Baris | Kolom |",
         "|---|---:|---:|",
     ]
-    for nama, tabel in gold.items():
-        baris.append(f"| data/gold/{nama}.parquet | {len(tabel)} | {len(tabel.columns)} |")
-    return baris
 
+    for nama, tabel in gold.items():
+        if isinstance(tabel, pd.DataFrame):
+            baris.append(
+                f"| data/gold/{nama}.parquet | "
+                f"{len(tabel)} | {len(tabel.columns)} |"
+            )
+
+        elif nama == "sql" and isinstance(tabel, dict):
+            for nama_sql, lokasi in tabel.get("parquet", {}).items():
+                tabel_sql = pd.read_parquet(lokasi)
+                baris.append(
+                    f"| {lokasi} | "
+                    f"{len(tabel_sql)} | {len(tabel_sql.columns)} |"
+                )
+
+    return baris
 
 def tulis(silver, gold, jalur):
     jalur = Path(jalur)
@@ -189,7 +201,7 @@ def tulis(silver, gold, jalur):
         "",
         *_tabel_gold(gold),
         "",
-        "Panel Gold berisi 731 observasi BPS dari 32 provinsi yang memiliki padanan historis. " "Panel lebar memiliki 304 baris (38 provinsi × 8 periode) dan 28 kolom, sedangkan " "panel panjang memiliki 731 baris dan 15 kolom. Seleksi Gold hanya mengambil sumber " "BPS dan mengecualikan 69 observasi berdasarkan wilayah (46 Papua lama dan 23 nasional). " "Seluruh rincian dan periode yang tersedia dipertahankan tanpa agregasi atau imputasi. " "Empat penanda anomali tetap dibawa ke Gold. ILOSTAT dan WDI tetap tersedia di Silver " "sebagai data pembanding dan belum digabungkan ke tabel Gold.",
+        "Panel Gold berisi 731 observasi BPS dari 32 provinsi yang memiliki padanan historis. Panel provinsi memiliki 304 baris (38 provinsi × 8 periode) dan 26 kolom. Panel panjang memiliki 731 baris dan 17 kolom. Tabel panel_lebar memiliki 306 baris dan 31 kolom. Seleksi Gold mengecualikan 69 observasi berdasarkan wilayah (46 Papua lama dan 23 nasional). Seluruh rincian dan periode dipertahankan tanpa agregasi atau imputasi. Empat penanda anomali tetap dibawa ke Gold. ILOSTAT dan WDI tetap tersedia di Silver sebagai data pembanding."
     ]
     jalur.write_text("\n".join(baris) + "\n", encoding="utf-8", newline="\n")
     return len(silver.columns)

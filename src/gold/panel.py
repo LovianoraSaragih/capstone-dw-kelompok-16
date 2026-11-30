@@ -39,8 +39,11 @@ KOLOM_SUMBER = [
     "satuan",
     "_berkas_raw",
     "_sha256_raw",
+    "outlier_z",
+    "outlier_iqr",
+    "patahan_definisi",
+    "patahan_kandidat",
 ]
-
 
 def _siapkan_identitas(data):
     """Menambahkan nama indikator dan identitas sumber Silver."""
