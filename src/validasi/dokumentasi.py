@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.gold.turunan import DESKRIPSI_TURUNAN
+
 
 DESKRIPSI_KOLOM = {
     "sumber": ("string", "—", "tidak", "bps, ilostat, wdi", "folder data/raw (K-016)", "nama sumber data"),
@@ -141,28 +143,130 @@ def _tabel_seri(silver):
         )
     return baris
 
+
+DESKRIPSI_GOLD_NASIONAL = [
+    ("wilayah_kode", "int", "int64", "kode baku", "tidak", "9999", "Silver wilayah_kode=9999", "Kode wilayah nasional Indonesia"),
+    ("nama_wilayah", "string", "str", "—", "tidak", "Indonesia", "K-001, K-013", "Nama wilayah nasional diseragamkan menjadi Indonesia"),
+    ("periode", "string", "str", "tahun", "tidak", "1984–2026 (34 tahun teramati)", "Silver periode", "Tahun observasi 4 digit tanpa pengisian tahun kosong"),
+    ("jenis_periode", "string", "str", "—", "tidak", "tahun", "K-012", "Granulasi waktu tahunan"),
+    ("var2011_total", "float", "float64", "persen", "ya", "0–100 (2018–2023)", "BPS var2011 (total)", "Proporsi penduduk di bawah 50% median pendapatan"),
+    ("var2016_air_minum", "float", "float64", "persen", "ya", "0–100 (2019–2023)", "BPS var2016 (air_minum)", "Proporsi rumah tangga akses air minum layak"),
+    ("var2016_fasilitas_kesehatan", "float", "float64", "persen", "ya", "0–100 (2019–2023)", "BPS var2016 (fasilitas_kesehatan)", "Proporsi rumah tangga akses fasilitas kesehatan dasar"),
+    ("var2016_sanitasi", "float", "float64", "persen", "ya", "0–100 (2019–2023)", "BPS var2016 (sanitasi)", "Proporsi rumah tangga akses sanitasi dasar"),
+    ("var1254_total", "float", "float64", "persen", "ya", "0–100 (2015–2016)", "BPS var1254 (total)", "Total pendapatan pemerintah sebagai proporsi terhadap PDB"),
+    ("SI.DST.50MD_total", "float", "float64", "persen", "ya", "0–100 (1984–2025)", "WDI SI.DST.50MD (total)", "Pembanding proporsi penduduk di bawah 50% median pendapatan"),
+    ("SI.POV.DDAY_total", "float", "float64", "persen", "ya", "0–100 (1984–2025)", "WDI SI.POV.DDAY (total)", "Pembanding kemiskinan ekstrem $3.00/hari PPP 2021"),
+    ("SDG_0111_SEX_AGE_RT_*", "float", "float64", "persen", "ya", "0–100 (2000–2025; 9 kolom rincian)", "ILOSTAT SDG_0111_SEX_AGE_RT", "Pembanding tingkat kemiskinan pekerja menurut SEX dan AGE"),
+    ("SDG_0131_SEX_SOC_RT_*", "float", "float64", "persen", "ya", "0–100 (2002–2022; 11 kolom rincian)", "ILOSTAT SDG_0131_SEX_SOC_RT", "Pembanding cakupan perlindungan sosial menurut SEX dan SOC"),
+    ("SDG_1041_NOC_RT_total", "float", "float64", "persen", "ya", "0–100 (2004–2026)", "ILOSTAT SDG_1041_NOC_RT (total)", "Pembanding porsi pendapatan tenaga kerja terhadap PDB"),
+]
+
+
 def _tabel_gold(gold):
     baris = [
         "| Tabel | Baris | Kolom |",
         "|---|---:|---:|",
     ]
-
     for nama, tabel in gold.items():
-        if isinstance(tabel, pd.DataFrame):
-            baris.append(
-                f"| data/gold/{nama}.parquet | "
-                f"{len(tabel)} | {len(tabel.columns)} |"
-            )
-
-        elif nama == "sql" and isinstance(tabel, dict):
-            for nama_sql, lokasi in tabel.get("parquet", {}).items():
-                tabel_sql = pd.read_parquet(lokasi)
-                baris.append(
-                    f"| {lokasi} | "
-                    f"{len(tabel_sql)} | {len(tabel_sql.columns)} |"
-                )
-
+        if not isinstance(tabel, pd.DataFrame):
+            continue
+        baris.append(f"| data/gold/{nama}.parquet | {len(tabel)} | {len(tabel.columns)} |")
     return baris
+
+
+def _kamus_gold_nasional(gold):
+    nas_wide = gold.get("panel_nasional")
+    nas_long = gold.get("tabel_nasional")
+    if nas_wide is None or nas_long is None:
+        return []
+    baris = [
+        "",
+        "### Kamus Kolom `data/gold/panel_nasional.parquet`",
+        "",
+        f"Tabel nasional menyandingkan seri utama BPS dan pembanding nasional (WDI & ILOSTAT) pada `wilayah_kode = 9999` ({len(nas_wide)} periode, {len(nas_wide.columns)} kolom).",
+        "Sel tanpa observasi dipertahankan kosong (`NaN`) tanpa imputasi; rincian `var2016` (`air_minum`, `fasilitas_kesehatan`, `sanitasi`) tidak digabung menjadi satu indeks (`mobilitas` memiliki 0 observasi pada datacontent).",
+        "",
+        "| Kolom / pola | Tipe kamus | Dtype aktual | Satuan | Boleh kosong | Cakupan / nilai sah | Asal | Keterangan |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for kol, tipe, dtype_fallback, satuan, kosong, cakupan, asal, ket in DESKRIPSI_GOLD_NASIONAL:
+        dtype_akt = f"`{nas_wide[kol].dtype}`" if kol in nas_wide.columns else f"`{dtype_fallback}`"
+        baris.append(f"| `{kol}` | {tipe} | {dtype_akt} | {satuan} | {kosong} | {cakupan} | {asal} | {ket} |")
+
+    baris += [
+        "",
+        "### Asal Angka (Lineage) Keluaran Nasional Gold",
+        "",
+        "Setiap nilai pada `data/gold/panel_nasional.parquet` dipetakan 1-ke-1 ke `data/gold/tabel_nasional.parquet` melalui kunci `(periode, kolom_panel)` beserta kolom `asal_nilai`, `_berkas_raw`, dan `_sha256_raw`:",
+        "",
+        "| Kelompok | Sumber | Seri | Kolom di `panel_nasional` | Observasi | Periode | Berkas mentah (`_berkas_raw`) | SHA256 (`_sha256_raw`) |",
+        "|---|---|---|---|---:|---|---|---|",
+    ]
+    for (sumber, seri, berkas, sha), sub in nas_long.groupby(
+        ["sumber", "seri_kode", "_berkas_raw", "_sha256_raw"], sort=True
+    ):
+        kel = "utama" if sumber == "bps" else "pembanding"
+        baris.append(
+            f"| {kel} | {sumber} | `{seri}` | {sub['kolom_panel'].nunique()} kolom | "
+            f"{len(sub)} | {sub['periode'].min()}–{sub['periode'].max()} | `{berkas}` | `{sha}` |"
+        )
+    return baris
+
+
+def _tabel_turunan(gold):
+    panel = gold.get("panel_provinsi")
+    if panel is None or panel.empty:
+        return ["_Panel Gold belum tersedia._"]
+    baris = [
+        "| Kolom | Jenis | Rumus | Input | Alasan | Terisi |",
+        "|---|---|---|---|---|---:|",
+    ]
+    for d in DESKRIPSI_TURUNAN:
+        kol = d["kolom"]
+        if kol in panel.columns:
+            terisi = f"{int(panel[kol].notna().sum())}/{len(panel)}"
+        else:
+            terisi = "tidak ada"
+        baris.append(
+            f"| `{kol}` | {d['jenis']} | {d['rumus']} | {d['input']} | {d['alasan']} | {terisi} |"
+        )
+    return baris
+
+
+def _tabel_sql(gold):
+    sql = gold.get("sql")
+    if not isinstance(sql, dict) or not sql.get("parquet"):
+        return ["_Basis data SQL belum tersedia._"]
+    baris = [
+        "| Tabel SQL | Berkas parquet | Baris |",
+        "|---|---|---:|",
+    ]
+    for nama, jalur in sorted(sql["parquet"].items()):
+        try:
+            jumlah = len(pd.read_parquet(jalur))
+        except Exception:
+            jumlah = "—"
+        baris.append(f"| `{nama}` | `{Path(jalur).as_posix()}` | {jumlah} |")
+    return baris
+
+
+def _tabel_rekonsiliasi(gold):
+    rekon = gold.get("rekonsiliasi_nasional")
+    if rekon is None or len(rekon) == 0:
+        return ["_Tabel rekonsiliasi belum tersedia._"]
+    baris = [
+        "| Ukuran | Nilai |",
+        "|---|---:|",
+        f"| Baris | {len(rekon)} |",
+        f"| Kolom | {len(rekon.columns)} |",
+    ]
+    for status, n in rekon["status_pasangan"].value_counts().sort_index().items():
+        baris.append(f"| `status_pasangan={status}` | {int(n)} |")
+    for kat, n in rekon["kategori_penjelasan"].value_counts(dropna=False).sort_index().items():
+        label = "tidak diisi (tanpa pasangan)" if pd.isna(kat) else kat
+        baris.append(f"| `kategori_penjelasan={label}` | {int(n)} |")
+    return baris
+
 
 def tulis(silver, gold, jalur):
     jalur = Path(jalur)
@@ -200,8 +304,37 @@ def tulis(silver, gold, jalur):
         "## data/gold/",
         "",
         *_tabel_gold(gold),
+        *_kamus_gold_nasional(gold),
         "",
-        "Panel Gold berisi 731 observasi BPS dari 32 provinsi yang memiliki padanan historis. Panel provinsi memiliki 304 baris (38 provinsi × 8 periode) dan 26 kolom. Panel panjang memiliki 731 baris dan 17 kolom. Tabel panel_lebar memiliki 306 baris dan 31 kolom. Seleksi Gold mengecualikan 69 observasi berdasarkan wilayah (46 Papua lama dan 23 nasional). Seluruh rincian dan periode dipertahankan tanpa agregasi atau imputasi. Empat penanda anomali tetap dibawa ke Gold. ILOSTAT dan WDI tetap tersedia di Silver sebagai data pembanding."
+        "Panel provinsi Gold berisi 731 observasi BPS dari 32 provinsi yang memiliki padanan historis "
+        "(panel lebar 304 baris × 28 kolom; panel panjang 731 baris × 15 kolom). Empat penanda anomali "
+        "tetap dibawa ke Gold. Tabel nasional Gold (`panel_nasional.parquet` dan `tabel_nasional.parquet`) "
+        "menyandingkan seluruh 8 seri (3 seri utama BPS dan 5 seri pembanding WDI/ILOSTAT) pada "
+        "`wilayah_kode = 9999` per periode tanpa agregasi atau imputasi.",
+        "",
+        "## Kolom Turunan Gold `data/gold/panel_provinsi.parquet`",
+        "",
+        "Kolom turunan ditambahkan sebagai kolom baru; kolom nilai asli "
+        "(`var2011__total`, `var2016__*`, `var1254__total`) tetap ada dan tidak diganti.",
+        "Rumus dan alasan setiap kolom mengikuti keputusan K-028 di `log-keputusan.csv`.",
+        "",
+        *_tabel_turunan(gold),
+        "",
+        "## Basis Data SQL `data/gold/gold.duckdb`",
+        "",
+        "Dibentuk oleh `src/gold/gold.py` dari Silver; setiap tabel juga diekspor ke",
+        "`data/gold/*.parquet`. Berkas `*.duckdb` tidak di-commit dan dibuat ulang oleh",
+        "`python pipeline.py`.",
+        "",
+        *_tabel_sql(gold),
+        "",
+        "## Tabel Rekonsiliasi `data/gold/rekonsiliasi_nasional.parquet`",
+        "",
+        "Dibentuk oleh `src/gold/rekonsiliasi.py` dari `tabel_nasional.parquet`.",
+        "`selisih = nilai_utama - nilai_pembanding`; kategori hanya diisi untuk baris",
+        "berpasangan. Integrasi ke pipeline mengikuti keputusan K-029.",
+        "",
+        *_tabel_rekonsiliasi(gold),
     ]
     jalur.write_text("\n".join(baris) + "\n", encoding="utf-8", newline="\n")
     return len(silver.columns)
