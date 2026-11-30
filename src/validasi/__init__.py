@@ -8,6 +8,8 @@ import pandas as pd
 
 from src.common.manifest import baca
 from src.common.skema import KUNCI, periksa_silver
+from src.gold import KUNCI_ALAMI, KOLOM_PENANDA
+from src.silver.panel import PROVINSI_38, KODE_TANPA_PADANAN
 
 from . import dokumentasi
 
@@ -173,6 +175,121 @@ def _aturan(silver, gold, manifest, panel):
             dup == 0,
             f"{dup} duplikat"
         ))
+
+    # 11. Gold hanya menggunakan sumber BPS
+    panjang_aman = (
+        panjang
+        if panjang is not None
+        else pd.DataFrame(columns=silver.columns)
+    )
+
+    hanya_bps = (
+        not panjang_aman.empty
+        and panjang_aman["sumber"].eq("bps").all()
+    )
+
+    aturan.append((
+        "gold_hanya_bps",
+        bool(hanya_bps),
+        f"{int((panjang_aman['sumber'] != 'bps').sum())} baris non-BPS di Gold"
+    ))
+
+    # 12. Wilayah Gold sesuai aturan provinsi
+    wilayah_diizinkan = (
+        panjang_aman["wilayah_kode"].isin(PROVINSI_38)
+        & ~panjang_aman["wilayah_kode"].isin(KODE_TANPA_PADANAN)
+    )
+
+    aturan.append((
+        "gold_wilayah_sesuai",
+        bool(not panjang_aman.empty and wilayah_diizinkan.all()),
+        f"{panjang_aman['wilayah_kode'].nunique()} wilayah pada Gold"
+    ))
+
+    # 13. Kunci observasi Gold harus sama dengan hasil seleksi Silver
+    kandidat_bps = silver[silver["sumber"] == "bps"]
+    expected = kandidat_bps[
+        kandidat_bps["wilayah_kode"].isin(PROVINSI_38)
+        & ~kandidat_bps["wilayah_kode"].isin(KODE_TANPA_PADANAN)
+    ]
+
+    kunci_expected = set(
+        expected[KUNCI_ALAMI].itertuples(index=False, name=None)
+    )
+    kunci_aktual = set(
+        panjang_aman[KUNCI_ALAMI].itertuples(index=False, name=None)
+    )
+
+    selisih_kunci = len(kunci_expected.symmetric_difference(kunci_aktual))
+
+    aturan.append((
+        "gold_observasi_sesuai_seleksi",
+        selisih_kunci == 0 and len(expected) == len(panjang_aman),
+        f"{len(panjang_aman)} observasi aktual; "
+        f"{len(expected)} observasi hasil seleksi; "
+        f"{selisih_kunci} kunci berbeda"
+    ))
+
+    # 14. Empat penanda anomali tetap tersedia dan nilainya terjaga
+    penanda_tersedia = set(KOLOM_PENANDA).issubset(panjang_aman.columns)
+
+    penanda_sesuai = False
+
+    if penanda_tersedia and set(KOLOM_PENANDA).issubset(kandidat_bps.columns):
+        pembanding = kandidat_bps.merge(
+            panjang_aman,
+            on=KUNCI_ALAMI,
+            how="inner",
+            suffixes=("_silver", "_gold"),
+            validate="one_to_one",
+        )
+
+        penanda_sesuai = all(
+            pembanding[f"{kolom}_silver"].equals(
+                pembanding[f"{kolom}_gold"]
+            )
+            for kolom in KOLOM_PENANDA
+        ) and len(pembanding) == len(panjang_aman)
+
+    aturan.append((
+        "gold_penanda_anomali",
+        bool(penanda_tersedia and penanda_sesuai),
+        (
+            "Empat penanda tersedia dan nilainya sama dengan Silver"
+            if penanda_tersedia and penanda_sesuai
+            else "Penanda tidak tersedia atau nilainya berbeda dari Silver"
+        )
+    ))
+
+    # 15. Panel lebar mencakup 38 provinsi x seluruh periode terpilih
+    periode_expected = sorted(expected["periode"].dropna().unique())
+    grid_expected = set(
+        pd.MultiIndex.from_product(
+            [sorted(PROVINSI_38), periode_expected]
+        ).to_list()
+    )
+
+    if gold_panel is not None and {
+        "wilayah_kode", "periode"
+    }.issubset(gold_panel.columns):
+        grid_aktual = set(
+            gold_panel[["wilayah_kode", "periode"]].itertuples(
+                index=False, name=None
+            )
+        )
+    else:
+        grid_aktual = set()
+
+    selisih_grid = len(grid_expected.symmetric_difference(grid_aktual))
+
+    aturan.append((
+        "gold_cakupan_panel",
+        selisih_grid == 0 and len(gold_panel) == len(grid_expected)
+        if gold_panel is not None else False,
+        f"{len(grid_aktual)} kombinasi aktual; "
+        f"{len(grid_expected)} kombinasi diharapkan; "
+        f"{selisih_grid} kombinasi berbeda"
+    ))
 
     return aturan
 

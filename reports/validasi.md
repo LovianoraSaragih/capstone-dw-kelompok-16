@@ -12,6 +12,11 @@
 | kelengkapan_panel_per_seri | LOLOS | 3 seri dilaporkan |
 | gold_panel_terbentuk | LOLOS | 304 baris |
 | gold_kunci_unik | LOLOS | 0 duplikat |
+| gold_hanya_bps | LOLOS | 0 baris non-BPS di Gold |
+| gold_wilayah_sesuai | LOLOS | 32 wilayah pada Gold |
+| gold_observasi_sesuai_seleksi | LOLOS | 731 observasi aktual; 731 observasi hasil seleksi; 0 kunci berbeda |
+| gold_penanda_anomali | LOLOS | Empat penanda tersedia dan nilainya sama dengan Silver |
+| gold_cakupan_panel | LOLOS | 304 kombinasi aktual; 304 kombinasi diharapkan; 0 kombinasi berbeda |
 
 ## Kelengkapan panel per seri
 
@@ -25,6 +30,6 @@ Sumber: `reports/kelengkapan.csv`.
 
 ## Ringkasan
 
-Total: 10/10 aturan lolos.
+Total: 15/15 aturan lolos.
 
 Nilai kosong pada grid menunjukkan tidak adanya observasi sumber dan tidak diimputasi.

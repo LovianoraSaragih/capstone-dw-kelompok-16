@@ -159,7 +159,7 @@ def tulis(silver, gold, jalur):
         "# Data dictionary — Kelompok 16, kasus 16",
         "",
         "Dihasilkan oleh `src/validasi/dokumentasi.py` dari isi `data/silver/silver.parquet` dan",
-        "`data/gold/*.parquet` pada setiap `python pipeline.py`. Kolom Gold akan dilengkapi pada Sprint 2–3.",
+        "`data/gold/*.parquet` pada setiap `python pipeline.py`. Dokumentasi mencakup skema Silver dan keluaran Gold.",
         "",
         *_tabel_pencocokan(silver),
         "",
@@ -189,7 +189,7 @@ def tulis(silver, gold, jalur):
         "",
         *_tabel_gold(gold),
         "",
-        "Panel Gold Sprint 1 hanya berisi seri BPS provinsi; integrasi pembanding nasional dan kamus kolom Gold menyusul di Sprint 2–3.",
+        "Panel Gold berisi 731 observasi BPS dari 32 provinsi yang memiliki padanan historis. " "Panel lebar memiliki 304 baris (38 provinsi × 8 periode) dan 28 kolom, sedangkan " "panel panjang memiliki 731 baris dan 15 kolom. Seleksi Gold hanya mengambil sumber " "BPS dan mengecualikan 69 observasi berdasarkan wilayah (46 Papua lama dan 23 nasional). " "Seluruh rincian dan periode yang tersedia dipertahankan tanpa agregasi atau imputasi. " "Empat penanda anomali tetap dibawa ke Gold. ILOSTAT dan WDI tetap tersedia di Silver " "sebagai data pembanding dan belum digabungkan ke tabel Gold.",
     ]
     jalur.write_text("\n".join(baris) + "\n", encoding="utf-8", newline="\n")
     return len(silver.columns)
