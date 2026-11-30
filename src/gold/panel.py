@@ -152,10 +152,14 @@ def siapkan_papua_historis(silver):
 def bentuk_panel_panjang(data):
     """Panel panjang: satu baris per provinsi x periode x indikator."""
 
+    penanda = [
+        k for k in ("outlier_z", "outlier_iqr", "patahan_definisi", "patahan_kandidat")
+        if k in data.columns
+    ]
     kolom = KOLOM_SUMBER + [
         "indikator",
         "_silver_row_id",
-    ]
+    ] + penanda
 
     return data[kolom].copy()
 
