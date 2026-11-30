@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from src.gold.turunan import DESKRIPSI_TURUNAN
+
 
 DESKRIPSI_KOLOM = {
     "sumber": ("string", "—", "tidak", "bps, ilostat, wdi", "folder data/raw (K-016)", "nama sumber data"),
@@ -148,7 +150,64 @@ def _tabel_gold(gold):
         "|---|---:|---:|",
     ]
     for nama, tabel in gold.items():
+        if not isinstance(tabel, pd.DataFrame):
+            continue
         baris.append(f"| data/gold/{nama}.parquet | {len(tabel)} | {len(tabel.columns)} |")
+    return baris
+
+
+def _tabel_turunan(gold):
+    panel = gold.get("panel_provinsi")
+    if panel is None or panel.empty:
+        return ["_Panel Gold belum tersedia._"]
+    baris = [
+        "| Kolom | Jenis | Rumus | Input | Alasan | Terisi |",
+        "|---|---|---|---|---|---:|",
+    ]
+    for d in DESKRIPSI_TURUNAN:
+        kol = d["kolom"]
+        if kol in panel.columns:
+            terisi = f"{int(panel[kol].notna().sum())}/{len(panel)}"
+        else:
+            terisi = "tidak ada"
+        baris.append(
+            f"| `{kol}` | {d['jenis']} | {d['rumus']} | {d['input']} | {d['alasan']} | {terisi} |"
+        )
+    return baris
+
+
+def _tabel_sql(gold):
+    sql = gold.get("sql")
+    if not isinstance(sql, dict) or not sql.get("parquet"):
+        return ["_Basis data SQL belum tersedia._"]
+    baris = [
+        "| Tabel SQL | Berkas parquet | Baris |",
+        "|---|---|---:|",
+    ]
+    for nama, jalur in sorted(sql["parquet"].items()):
+        try:
+            jumlah = len(pd.read_parquet(jalur))
+        except Exception:
+            jumlah = "—"
+        baris.append(f"| `{nama}` | `{Path(jalur).as_posix()}` | {jumlah} |")
+    return baris
+
+
+def _tabel_rekonsiliasi(gold):
+    rekon = gold.get("rekonsiliasi_nasional")
+    if rekon is None or len(rekon) == 0:
+        return ["_Tabel rekonsiliasi belum tersedia._"]
+    baris = [
+        "| Ukuran | Nilai |",
+        "|---|---:|",
+        f"| Baris | {len(rekon)} |",
+        f"| Kolom | {len(rekon.columns)} |",
+    ]
+    for status, n in rekon["status_pasangan"].value_counts().sort_index().items():
+        baris.append(f"| `status_pasangan={status}` | {int(n)} |")
+    for kat, n in rekon["kategori_penjelasan"].value_counts(dropna=False).sort_index().items():
+        label = "tidak diisi (tanpa pasangan)" if pd.isna(kat) else kat
+        baris.append(f"| `kategori_penjelasan={label}` | {int(n)} |")
     return baris
 
 
@@ -189,7 +248,33 @@ def tulis(silver, gold, jalur):
         "",
         *_tabel_gold(gold),
         "",
-        "Panel Gold berisi 731 observasi BPS dari 32 provinsi yang memiliki padanan historis. " "Panel lebar memiliki 304 baris (38 provinsi × 8 periode) dan 28 kolom, sedangkan " "panel panjang memiliki 731 baris dan 15 kolom. Seleksi Gold hanya mengambil sumber " "BPS dan mengecualikan 69 observasi berdasarkan wilayah (46 Papua lama dan 23 nasional). " "Seluruh rincian dan periode yang tersedia dipertahankan tanpa agregasi atau imputasi. " "Empat penanda anomali tetap dibawa ke Gold. ILOSTAT dan WDI tetap tersedia di Silver " "sebagai data pembanding dan belum digabungkan ke tabel Gold.",
+        "Panel Gold hanya memuat observasi BPS provinsi; seluruh rincian dan periode yang "
+        "tersedia dipertahankan tanpa agregasi atau imputasi. Empat penanda anomali tetap "
+        "dibawa ke Gold. ILOSTAT dan WDI tetap tersedia di Silver sebagai data pembanding.",
+        "",
+        "## Kolom Turunan Gold `data/gold/panel_provinsi.parquet`",
+        "",
+        "Kolom turunan ditambahkan sebagai kolom baru; kolom nilai asli "
+        "(`var2011__total`, `var2016__*`, `var1254__total`) tetap ada dan tidak diganti.",
+        "Rumus dan alasan setiap kolom mengikuti keputusan K-028 di `log-keputusan.csv`.",
+        "",
+        *_tabel_turunan(gold),
+        "",
+        "## Basis Data SQL `data/gold/gold.duckdb`",
+        "",
+        "Dibentuk oleh `src/gold/gold.py` dari Silver; setiap tabel juga diekspor ke",
+        "`data/gold/*.parquet`. Berkas `*.duckdb` tidak di-commit dan dibuat ulang oleh",
+        "`python pipeline.py`.",
+        "",
+        *_tabel_sql(gold),
+        "",
+        "## Tabel Rekonsiliasi `data/gold/rekonsiliasi_nasional.parquet`",
+        "",
+        "Dibentuk oleh `src/gold/rekonsiliasi.py` dari `tabel_nasional.parquet`.",
+        "`selisih = nilai_utama - nilai_pembanding`; kategori hanya diisi untuk baris",
+        "berpasangan. Integrasi ke pipeline mengikuti keputusan K-029.",
+        "",
+        *_tabel_rekonsiliasi(gold),
     ]
     jalur.write_text("\n".join(baris) + "\n", encoding="utf-8", newline="\n")
     return len(silver.columns)
