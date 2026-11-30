@@ -9,6 +9,7 @@ import pandas as pd
 from src.common.manifest import baca
 from src.common.skema import KUNCI, periksa_silver
 from src.gold import KUNCI_ALAMI, KOLOM_PENANDA
+from src.gold.turunan import KOLOM_ASLI, KOLOM_TURUNAN
 from src.silver.panel import PROVINSI_38, KODE_TANPA_PADANAN
 
 from . import dokumentasi
@@ -159,7 +160,37 @@ def _aturan(silver, gold, manifest, panel):
         f"{0 if gold_panel is None else len(gold_panel)} baris"
     ))
 
-    # 10. Keunikan kunci Gold
+    # 10. Nilai asli tetap ada di panel Gold
+    if gold_panel is None or gold_panel.empty:
+        aturan.append(("gold_nilai_asli_utuh", False, "Panel Gold tidak ada"))
+    else:
+        kurang_asli = [k for k in KOLOM_ASLI if k not in gold_panel.columns]
+        aturan.append((
+            "gold_nilai_asli_utuh",
+            not kurang_asli,
+            (
+                "Seluruh kolom nilai asli tersedia"
+                if not kurang_asli
+                else f"Kolom nilai asli hilang: {kurang_asli}"
+            ),
+        ))
+
+    # 11. Seluruh kolom turunan tersedia di panel Gold
+    if gold_panel is None or gold_panel.empty:
+        aturan.append(("gold_turunan_lengkap", False, "Panel Gold tidak ada"))
+    else:
+        kurang_turunan = [k for k in KOLOM_TURUNAN if k not in gold_panel.columns]
+        aturan.append((
+            "gold_turunan_lengkap",
+            not kurang_turunan,
+            (
+                f"{len(KOLOM_TURUNAN)} kolom turunan tersedia"
+                if not kurang_turunan
+                else f"Kolom turunan hilang: {kurang_turunan}"
+            ),
+        ))
+
+    # 12. Keunikan kunci Gold
     panjang = gold.get("panel_provinsi_long")
 
     if panjang is None:
@@ -176,7 +207,7 @@ def _aturan(silver, gold, manifest, panel):
             f"{dup} duplikat"
         ))
 
-    # 11. Gold hanya menggunakan sumber BPS
+    # 13. Gold hanya menggunakan sumber BPS
     panjang_aman = (
         panjang
         if panjang is not None
@@ -194,7 +225,7 @@ def _aturan(silver, gold, manifest, panel):
         f"{int((panjang_aman['sumber'] != 'bps').sum())} baris non-BPS di Gold"
     ))
 
-    # 12. Wilayah Gold sesuai aturan provinsi
+    # 14. Wilayah Gold sesuai aturan provinsi
     wilayah_diizinkan = (
         panjang_aman["wilayah_kode"].isin(PROVINSI_38)
         & ~panjang_aman["wilayah_kode"].isin(KODE_TANPA_PADANAN)
@@ -206,7 +237,7 @@ def _aturan(silver, gold, manifest, panel):
         f"{panjang_aman['wilayah_kode'].nunique()} wilayah pada Gold"
     ))
 
-    # 13. Kunci observasi Gold harus sama dengan hasil seleksi Silver
+    # 15. Kunci observasi Gold harus sama dengan hasil seleksi Silver
     kandidat_bps = silver[silver["sumber"] == "bps"]
     expected = kandidat_bps[
         kandidat_bps["wilayah_kode"].isin(PROVINSI_38)
@@ -230,7 +261,7 @@ def _aturan(silver, gold, manifest, panel):
         f"{selisih_kunci} kunci berbeda"
     ))
 
-    # 14. Empat penanda anomali tetap tersedia dan nilainya terjaga
+    # 16. Empat penanda anomali tetap tersedia dan nilainya terjaga
     penanda_tersedia = set(KOLOM_PENANDA).issubset(panjang_aman.columns)
 
     penanda_sesuai = False
@@ -261,7 +292,7 @@ def _aturan(silver, gold, manifest, panel):
         )
     ))
 
-    # 15. Panel lebar mencakup 38 provinsi x seluruh periode terpilih
+    # 17. Panel lebar mencakup 38 provinsi x seluruh periode terpilih
     periode_expected = sorted(expected["periode"].dropna().unique())
     grid_expected = set(
         pd.MultiIndex.from_product(

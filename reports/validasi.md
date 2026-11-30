@@ -11,6 +11,8 @@
 | imputasi_memiliki_penanda | LOLOS | Tidak ada imputasi nilai dalam transformasi Silver; nilai berasal dari observasi sumber. Imputasi di masa depan wajib memakai is_imputed. |
 | kelengkapan_panel_per_seri | LOLOS | 3 seri dilaporkan |
 | gold_panel_terbentuk | LOLOS | 304 baris |
+| gold_nilai_asli_utuh | LOLOS | Seluruh kolom nilai asli tersedia |
+| gold_turunan_lengkap | LOLOS | 16 kolom turunan tersedia |
 | gold_kunci_unik | LOLOS | 0 duplikat |
 | gold_hanya_bps | LOLOS | 0 baris non-BPS di Gold |
 | gold_wilayah_sesuai | LOLOS | 32 wilayah pada Gold |
@@ -49,6 +51,6 @@ Sumber: `data/gold/panel_nasional.parquet`, `data/gold/tabel_nasional.parquet`, 
 
 ## Ringkasan
 
-Total: 19/19 aturan lolos.
+Total: 21/21 aturan lolos.
 
 Nilai kosong pada grid menunjukkan tidak adanya observasi sumber dan tidak diimputasi.

@@ -100,13 +100,6 @@ karena snapshot DSD tidak memuat codelist/label kode (keputusan K-004).
 | data/gold/tabel_nasional.parquet | 360 | 19 |
 | data/gold/panel_nasional.parquet | 34 | 32 |
 | data/gold/rekonsiliasi_nasional.parquet | 238 | 26 |
-| data/gold/dim_wilayah.parquet | 35 | 5 |
-| data/gold/dim_seri.parquet | 28 | 12 |
-| data/gold/dim_waktu.parquet | 34 | 4 |
-| data/gold/fakta_observasi.parquet | 1137 | 23 |
-| data/gold/panel_tahunan.parquet | 1137 | 11 |
-| data/gold/panel_lebar.parquet | 306 | 31 |
-| data/gold/gold_metrik.parquet | 1 | 14 |
 
 ### Kamus Kolom `data/gold/panel_nasional.parquet`
 
@@ -145,4 +138,62 @@ Setiap nilai pada `data/gold/panel_nasional.parquet` dipetakan 1-ke-1 ke `data/g
 | pembanding | wdi | `SI.DST.50MD` | 1 kolom | 33 | 1984–2025 | `wdi/2026-10-20/data/kelompok-06-hal-01.json` | `71851285cf2e3d256a725a283af5b4c2966faf853f90c420c333e9550ed5c235` |
 | pembanding | wdi | `SI.POV.DDAY` | 1 kolom | 33 | 1984–2025 | `wdi/2026-10-20/data/kelompok-06-hal-01.json` | `71851285cf2e3d256a725a283af5b4c2966faf853f90c420c333e9550ed5c235` |
 
-Panel provinsi Gold berisi 731 observasi BPS dari 32 provinsi yang memiliki padanan historis (panel lebar 304 baris × 28 kolom; panel panjang 731 baris × 15 kolom). Tabel nasional Gold (`panel_nasional.parquet` dan `tabel_nasional.parquet`) menyandingkan seluruh 8 seri (3 seri utama BPS dan 5 seri pembanding WDI/ILOSTAT) pada `wilayah_kode = 9999` per periode tanpa agregasi atau imputasi.
+Panel provinsi Gold berisi 731 observasi BPS dari 32 provinsi yang memiliki padanan historis (panel lebar 304 baris × 28 kolom; panel panjang 731 baris × 15 kolom). Empat penanda anomali tetap dibawa ke Gold. Tabel nasional Gold (`panel_nasional.parquet` dan `tabel_nasional.parquet`) menyandingkan seluruh 8 seri (3 seri utama BPS dan 5 seri pembanding WDI/ILOSTAT) pada `wilayah_kode = 9999` per periode tanpa agregasi atau imputasi.
+
+## Kolom Turunan Gold `data/gold/panel_provinsi.parquet`
+
+Kolom turunan ditambahkan sebagai kolom baru; kolom nilai asli (`var2011__total`, `var2016__*`, `var1254__total`) tetap ada dan tidak diganti.
+Rumus dan alasan setiap kolom mengikuti keputusan K-028 di `log-keputusan.csv`.
+
+| Kolom | Jenis | Rumus | Input | Alasan | Terisi |
+|---|---|---|---|---|---:|
+| `layanan_dasar_indeks` | analisis | rata-rata komponen var2016 yang tidak kosong: air_minum, sanitasi, fasilitas_kesehatan, mobilitas | var2016__air_minum, var2016__sanitasi, var2016__fasilitas_kesehatan, var2016__mobilitas | Ringkasan akses layanan dasar dalam satu angka 0-100; mobilitas tidak diimputasi sehingga hanya komponen tersedia yang dihitung. | 160/304 |
+| `layanan_dasar_n_komponen` | analisis | jumlah komponen var2016 yang tidak kosong pada baris tersebut | var2016__air_minum, var2016__sanitasi, var2016__fasilitas_kesehatan, var2016__mobilitas | Menunjukkan berapa komponen yang benar-benar menyusun indeks; nilai 3 berarti mobilitas kosong. | 304/304 |
+| `layanan_dasar_terendah` | analisis | nilai minimum komponen var2016 yang tidak kosong | var2016__air_minum, var2016__sanitasi, var2016__fasilitas_kesehatan, var2016__mobilitas | Mengidentifikasi jenis layanan dasar yang paling lemah di suatu provinsi pada tahun tertentu. | 160/304 |
+| `layanan_dasar_rentang` | analisis | maksimum komponen dikurangi minimum komponen; kosong bila komponen tersedia kurang dari dua | var2016__air_minum, var2016__sanitasi, var2016__fasilitas_kesehatan, var2016__mobilitas | Mengukur ketimpangan antarjenis layanan dasar di dalam satu provinsi. | 160/304 |
+| `var2011_nasional` | pendukung | nilai var2011 total pada wilayah_kode 9999 untuk periode yang sama | Silver bps var2011 rincian total wilayah 9999 | Pembanding nasional resmi untuk menghitung selisih provinsi tanpa membuat rata-rata provinsi baru. | 228/304 |
+| `var1254_nasional` | pendukung | nilai var1254 total pada wilayah_kode 9999 untuk periode yang sama | Silver bps var1254 rincian total wilayah 9999 | Pembanding nasional resmi untuk rasio pendapatan pemerintah terhadap PDB. | 76/304 |
+| `layanan_dasar_nasional` | pendukung | rata-rata komponen var2016 yang tidak kosong pada wilayah_kode 9999 untuk periode yang sama | Silver bps var2016 wilayah 9999 | Pembanding nasional untuk indeks layanan dasar dengan formula yang sama seperti provinsi. | 190/304 |
+| `layanan_dasar_n_komponen_nasional` | pendukung | jumlah komponen var2016 yang tidak kosong pada wilayah_kode 9999 untuk periode yang sama | Silver bps var2016 wilayah 9999 | Menunjukkan jumlah komponen penyusun indeks nasional. | 190/304 |
+| `var2011_gap_nasional` | analisis | var2011__total provinsi dikurangi var2011_nasional pada periode yang sama | var2011__total, var2011_nasional | Selisih proporsi penduduk di bawah 50 persen median terhadap nasional; nilai positif berarti ketimpangan lebih tinggi dari nasional. | 187/304 |
+| `layanan_dasar_gap_nasional` | analisis | layanan_dasar_indeks provinsi dikurangi layanan_dasar_nasional pada periode yang sama | layanan_dasar_indeks, layanan_dasar_nasional | Selisih akses layanan dasar terhadap nasional; nilai negatif berarti tertinggal dari nasional. | 160/304 |
+| `var1254_gap_nasional` | analisis | var1254__total provinsi dikurangi var1254_nasional pada periode yang sama | var1254__total, var1254_nasional | Selisih rasio pendapatan pemerintah terhadap PDB dari nasional; menggambarkan kapasitas fiskal relatif. | 64/304 |
+| `perubahan_layanan_dasar` | analisis | layanan_dasar_indeks tahun t dikurangi tahun t-1; kosong bila t-1 tidak tersedia | layanan_dasar_indeks, periode | Mengukur arah dan besar perubahan akses layanan dasar antartahun berurutan tanpa mencampur loncatan tahun. | 128/304 |
+| `perubahan_var2011` | analisis | var2011__total tahun t dikurangi tahun t-1; kosong bila t-1 tidak tersedia | var2011__total, periode | Mengukur perubahan relatif kemiskinan terhadap median antartahun berurutan. | 155/304 |
+| `perubahan_var1254` | analisis | var1254__total tahun t dikurangi tahun t-1; kosong bila t-1 tidak tersedia | var1254__total, periode | Mengukur perubahan rasio pendapatan pemerintah terhadap PDB antartahun berurutan. | 32/304 |
+| `peringkat_var2011` | analisis | peringkat var2011__total lintas provinsi per periode; 1 = paling rendah | var2011__total, periode | Memudahkan analisis ketimpangan lintas provinsi pada tahun yang sama. | 187/304 |
+| `peringkat_layanan_dasar` | analisis | peringkat layanan_dasar_indeks lintas provinsi per periode; 1 = paling tinggi | layanan_dasar_indeks, periode | Memudahkan analisis ketimpangan akses layanan dasar lintas provinsi pada tahun yang sama. | 160/304 |
+
+## Basis Data SQL `data/gold/gold.duckdb`
+
+Dibentuk oleh `src/gold/gold.py` dari Silver; setiap tabel juga diekspor ke
+`data/gold/*.parquet`. Berkas `*.duckdb` tidak di-commit dan dibuat ulang oleh
+`python pipeline.py`.
+
+| Tabel SQL | Berkas parquet | Baris |
+|---|---|---:|
+| `dim_seri` | `data/gold/dim_seri.parquet` | 28 |
+| `dim_waktu` | `data/gold/dim_waktu.parquet` | 34 |
+| `dim_wilayah` | `data/gold/dim_wilayah.parquet` | 35 |
+| `fakta_observasi` | `data/gold/fakta_observasi.parquet` | 1137 |
+| `gold_metrik` | `data/gold/gold_metrik.parquet` | 1 |
+| `panel_lebar` | `data/gold/panel_lebar.parquet` | 306 |
+| `panel_tahunan` | `data/gold/panel_tahunan.parquet` | 1137 |
+
+## Tabel Rekonsiliasi `data/gold/rekonsiliasi_nasional.parquet`
+
+Dibentuk oleh `src/gold/rekonsiliasi.py` dari `tabel_nasional.parquet`.
+`selisih = nilai_utama - nilai_pembanding`; kategori hanya diisi untuk baris
+berpasangan. Integrasi ke pipeline mengikuti keputusan K-029.
+
+| Ukuran | Nilai |
+|---|---:|
+| Baris | 238 |
+| Kolom | 26 |
+| `status_pasangan=berpasangan` | 129 |
+| `status_pasangan=tanpa_pembanding` | 4 |
+| `status_pasangan=tanpa_utama` | 105 |
+| `kategori_penjelasan=belum terjelaskan` | 5 |
+| `kategori_penjelasan=cakupan berbeda` | 21 |
+| `kategori_penjelasan=definisi berbeda` | 103 |
+| `kategori_penjelasan=tidak diisi (tanpa pasangan)` | 109 |
