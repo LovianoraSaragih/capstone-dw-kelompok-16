@@ -1,0 +1,22 @@
+# Log eksekusi pipeline — main
+
+- Tanggal: 2026-11-30
+- Perintah: ./.venv/Scripts/python.exe pipeline.py
+- Kode: main pada bd0fc8f (commit log ini hanya menambahkan berkas log)
+- Catatan: path absolut repo disederhanakan menjadi <repo>.
+
+data/raw: 18 berkas cocok dengan MANIFEST.csv
+ekstraksi: BPS 800 baris, ILOSTAT 271, WDI 66; uji silang CSV 0 beda nilai dari 800 baris
+ekstraksi  selesai dalam 0.3 s
+silver: 1137 baris, 8 seri, 35 wilayah, grid kosong 292
+silver     selesai dalam 6.9 s
+gold: 731 baris panel panjang, 304 baris panel lebar, 28 baris laporan kelengkapan, 46 baris Papua historis
+Gold nasional: 360 observasi
+Disimpan: <repo>/data/gold/tabel_nasional.parquet
+Gold rekonsiliasi: 238 baris, 129 berpasangan, 109 tanpa pasangan, 5 belum terjelaskan, selisih median -0.444
+Disimpan: <repo>/data/gold/rekonsiliasi_nasional.parquet
+  gold: 1137 baris fakta, 28 seri, 35 wilayah, 1137 baris panel tahunan (0 duplikat lintas berkas dibuang)
+gold       selesai dalam 1.6 s
+validasi: 17/17 aturan lolos
+validasi   selesai dalam 0.3 s
+Periksa skema minimal: python -m src.common.skema data/silver/silver.parquet
