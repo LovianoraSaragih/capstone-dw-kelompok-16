@@ -1,4 +1,4 @@
-# Laporan tim — <Nama tim>, kasus <NN> <judul kasus>
+﻿# Laporan tim — <Nama tim>, kasus <NN> <judul kasus>
 
 Satu dokumen bersama, enam bagian. Angka harus dapat ditarik ulang dari `data/silver`, `data/gold`,
 dan `log-keputusan.csv` yang sudah di-*commit*.
@@ -38,12 +38,27 @@ Seluruh angka mengacu pada data Silver, laporan profiling, laporan kelengkapan, 
 
 
 ## Integrasi dan rekonsiliasi
-Seri utama vs pembanding nasional: selisih, penjelasannya (definisi, metode, vintage, granularitas),
-dan hasil analisis revisi dari arsip WDI.
+
+Integrasi lapisan Gold menyatukan 1.137 baris Silver menjadi panel provinsi berpadanan historis (`panel_provinsi_long.parquet` sebanyak 731 baris; `panel_provinsi.parquet` 304 baris untuk 38 provinsi × 8 tahun beserta 16 kolom turunan seperti indeks akses layanan dasar dan selisih terhadap nasional), laporan kelengkapan (`kelengkapan_panel.parquet`, 28 baris), arsip historis Papua sebelum pemekaran (`papua_historis.parquet`, 46 baris), serta tabel observasi nasional lintas sumber (`tabel_nasional.parquet`, 360 baris untuk 8 seri pada `wilayah_kode = 9999`). Seluruh tabel juga dimuat ke basis data SQL relasional dengan kunci primer eksplisit (`docs/ddl-gold.md`).
+
+Rekonsiliasi lintas sumber (`rekonsiliasi_nasional.parquet`, 238 baris) membandingkan seri utama BPS terhadap seri pembanding internasional dari WDI dan ILOSTAT pada tingkat nasional berdasarkan tahun kalender:
+
+| Pasangan | Seri Utama (Sumber) | Seri Pembanding (Sumber) | Jenis | Kategori Penjelasan Utama | Temuan Selisih & Keterangan |
+|---|---|---|---|---|---|
+| P1 | `var2011` (BPS) | `SI.DST.50MD` (WDI) | Langsung | `definisi berbeda` (sekunder: `metode berbeda`) | Garis kemiskinan absolut berbasis kebutuhan dasar (CBN pengeluaran Susenas, dua kali setahun) vs garis kemiskinan relatif 50% median pendapatan/konsumsi per kapita (PPP 2021). |
+| P2 | `SDG_0111_SEX_AGE_RT` (ILOSTAT) | `SI.POV.DDAY` (WDI) | Langsung | `cakupan berbeda` / `belum terjelaskan` (5 baris) | ILOSTAT hanya mencakup penduduk bekerja usia 15+, sedangkan WDI mencakup seluruh penduduk. Ditemukan 5 baris `belum terjelaskan` karena nilai pekerja miskin ILO melebihi kemiskinan total WDI melampaui toleransi 1 poin (diduga akibat perbedaan edisi PPP US$2,15 vs US$3,00, estimasi model ILO pada tahun non-survei, atau perbedaan subpopulasi). |
+| K1–K4 | `var2016`, `var1254` (BPS) | `SDG_0131_SEX_SOC_RT`, `SDG_1041_NOC_RT` (ILOSTAT) | Konteks | `definisi berbeda` | Tidak memiliki padanan indikator langsung (akses layanan dasar & rasio pajak/PDB vs perlindungan sosial & pangsa upah); dicatat sebagai konteks tanpa perhitungan selisih bermakna. |
+
+Dari total 238 baris rekonsiliasi, terdapat **129 baris berpasangan** dan **109 baris tanpa pasangan** (karena perbedaan rentang tahun antarsumber), dengan nilai median selisih bermakna sebesar **-0,444 poin** dan **5 baris berstatus `belum terjelaskan`** yang dilengkapi dugaan penyebab serta bukti metadata.
 
 ## Validasi dan reproduksibilitas
-Skema validasi (aturan, hasil lolos/gagal), waktu `python pipeline.py` dari nol, perbandingan pandas
-vs DuckDB/Dask, dan keterbatasan yang tersisa.
+
+Validasi otomatis dijalankan melalui `validasi.jalankan(silver, gold)` di akhir `python pipeline.py` dan menghasilkan laporan `reports/validasi.md` serta dokumentasi skema `docs/data-dictionary.md`. Pada Sprint 2, 5 aturan dasar Silver dari Sprint 1 diperluas menjadi **11 aturan validasi** yang mencakup lapisan Gold dan rekonsiliasi:
+
+1. **Aturan Silver (5 aturan):** kelengkapan 11 kolom wajib & kecocokan hash lineage (`silver_skema_minimal`), rentang 0–100 untuk satuan persen (`silver_nilai_persen_0_100`), keabsahan kode wilayah 9999 dan provinsi (`silver_wilayah_kode_valid`), keseragaman satuan per seri (`silver_satuan_seragam_per_seri`), dan kelengkapan label rincian (`silver_rincian_terisi`).
+2. **Aturan Gold & Rekonsiliasi (6 aturan):** keberadaan seluruh tabel utama Gold (`gold_tabel_terbentuk`), keunikan kunci panel panjang dan lebar (`gold_kunci_panel_unik`), konsistensi satu satuan per indikator (`gold_satuan_satu_per_indikator`), keterlacakan dan kesamaan nilai setiap sel Gold terhadap Silver (`gold_sel_berpasangan_silver`), keunikan kunci tabel nasional (`gold_nasional_kunci_unik`), serta kelengkapan kategori sah dan konsistensi perhitungan selisih pada seluruh 129 baris rekonsiliasi berpasangan (`gold_rekonsiliasi_kategori_valid`).
+
+Seluruh **11/11 aturan lolos** tanpa pelanggaran. Eksekusi `python pipeline.py` dari awal hingga validasi Gold selesai dalam **~7,0 detik** (ekstraksi 0,3 dtk, Silver 4,6 dtk, Gold & SQL 1,9 dtk, validasi 0,2 dtk) dan menghasilkan berkas Silver, panel Gold, serta tabel rekonsiliasi yang identik pada pengujian ulang dari klon bersih.
 
 ## Pembagian kerja
 | Anggota | NIM | Komponen | Tugas sampingan | Bagian laporan yang ditulis |
