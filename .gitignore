@@ -1,10 +1,19 @@
-# data mentah diunduh ulang dengan unduh_data.py; tidak di-commit
+﻿# data mentah diunduh ulang dengan unduh_data.py; tidak di-commit
 data/raw/
 data/KASUS.md
 data/LISENSI.md
+
 # Silver dan Gold boleh di-commit bila < 20 MB (dinilai dan dicocokkan); basis data besar tidak
 *.duckdb
+*.db
+*.sqlite
+*.sqlite3
 data/interim/
+
+# Lingkungan Python, cache, dan berkas sementara OS/editor
 __pycache__/
+*.py[cod]
 .ipynb_checkpoints/
 .venv/
+.DS_Store
+Thumbs.db
