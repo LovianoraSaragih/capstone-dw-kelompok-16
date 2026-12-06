@@ -39,17 +39,24 @@ Seluruh angka mengacu pada data Silver, laporan profiling, laporan kelengkapan, 
 
 ## Integrasi dan rekonsiliasi
 
-Integrasi lapisan Gold menyatukan 1.137 baris Silver menjadi panel provinsi berpadanan historis (`panel_provinsi_long.parquet` sebanyak 731 baris; `panel_provinsi.parquet` 304 baris untuk 38 provinsi × 8 tahun beserta 16 kolom turunan seperti indeks akses layanan dasar dan selisih terhadap nasional), laporan kelengkapan (`kelengkapan_panel.parquet`, 28 baris), arsip historis Papua sebelum pemekaran (`papua_historis.parquet`, 46 baris), serta tabel observasi nasional lintas sumber (`tabel_nasional.parquet`, 360 baris untuk 8 seri pada `wilayah_kode = 9999`). Seluruh tabel juga dimuat ke basis data SQL relasional dengan kunci primer eksplisit (`docs/ddl-gold.md`).
+Integrasi lapisan Gold menyatukan 1.137 baris Silver menjadi panel provinsi berpadanan historis (`panel_provinsi_long.parquet` sebanyak 731 baris; `panel_provinsi.parquet` 304 baris untuk 38 provinsi × 8 tahun beserta 16 kolom turunan seperti indeks akses layanan dasar dan selisih terhadap nasional), laporan kelengkapan (`kelengkapan_panel.parquet`, 28 baris), arsip historis Papua sebelum pemekaran (`papua_historis.parquet`, 46 baris), serta tabel observasi nasional lintas sumber (`tabel_nasional.parquet`, 360 baris untuk 8 seri pada `wilayah_kode = 9999`). Seluruh tabel dimuat ke basis data SQL relasional dengan kunci primer eksplisit (`docs/ddl-gold.md`).
 
-Rekonsiliasi lintas sumber (`rekonsiliasi_nasional.parquet`, 238 baris) membandingkan seri utama BPS terhadap seri pembanding internasional dari WDI dan ILOSTAT pada tingkat nasional berdasarkan tahun kalender:
+Rekonsiliasi lintas sumber (`rekonsiliasi_nasional.parquet`, 238 baris: **129 berpasangan**, **109 tanpa pasangan**) membandingkan seri utama BPS terhadap seri pembanding internasional WDI dan ILOSTAT pada tingkat nasional berdasarkan tahun kalender:
 
-| Pasangan | Seri Utama (Sumber) | Seri Pembanding (Sumber) | Jenis | Kategori Penjelasan Utama | Temuan Selisih & Keterangan |
-|---|---|---|---|---|---|
-| P1 | `var2011` (BPS) | `SI.DST.50MD` (WDI) | Langsung | `definisi berbeda` (sekunder: `metode berbeda`) | Garis kemiskinan absolut berbasis kebutuhan dasar (CBN pengeluaran Susenas, dua kali setahun) vs garis kemiskinan relatif 50% median pendapatan/konsumsi per kapita (PPP 2021). |
-| P2 | `SDG_0111_SEX_AGE_RT` (ILOSTAT) | `SI.POV.DDAY` (WDI) | Langsung | `cakupan berbeda` / `belum terjelaskan` (5 baris) | ILOSTAT hanya mencakup penduduk bekerja usia 15+, sedangkan WDI mencakup seluruh penduduk. Ditemukan 5 baris `belum terjelaskan` karena nilai pekerja miskin ILO melebihi kemiskinan total WDI melampaui toleransi 1 poin (diduga akibat perbedaan edisi PPP US$2,15 vs US$3,00, estimasi model ILO pada tahun non-survei, atau perbedaan subpopulasi). |
-| K1–K4 | `var2016`, `var1254` (BPS) | `SDG_0131_SEX_SOC_RT`, `SDG_1041_NOC_RT` (ILOSTAT) | Konteks | `definisi berbeda` | Tidak memiliki padanan indikator langsung (akses layanan dasar & rasio pajak/PDB vs perlindungan sosial & pangsa upah); dicatat sebagai konteks tanpa perhitungan selisih bermakna. |
+| ID | Jenis | Seri Utama (Sumber) | Seri Pembanding (Sumber) | Baris (Pasangan/Total) | Besar Selisih (Median; Min s.d. Maks) | Kategori Penjelasan |
+|---|---|---|---|---:|---|---|
+| **P1** | Langsung | `var2011` (BPS) | `SI.DST.50MD` (WDI) | 6 / 33 | **2,170** (1,940 s.d. 2,390) | `definisi berbeda` (sekunder: `metode berbeda`) |
+| **P2** | Langsung | `SDG_0111_SEX_AGE_RT` (ILOSTAT) | `SI.POV.DDAY` (WDI) | 26 / 33 | **-1,154** (-2,326 s.d. 1,942) | `cakupan berbeda` (21 baris), `belum terjelaskan` (5 baris) |
+| **K1** | Konteks | `var2016` (BPS) | `SDG_0131_SEX_SOC_RT` (ILOSTAT) | 78 / 85 | **49,340** (-56,190 s.d. 80,920) | `definisi berbeda` (selisih tidak bermakna) |
+| **K2** | Konteks | `var2016` (BPS) | `SDG_1041_NOC_RT` (ILOSTAT) | 15 / 33 | **19,371** (-16,619 s.d. 24,204) | `definisi berbeda` (selisih tidak bermakna) |
+| **K3** | Konteks | `var1254` (BPS) | `SDG_0131_SEX_SOC_RT` (ILOSTAT) | 2 / 31 | **-1,620** (-2,320 s.d. -0,920) | `definisi berbeda` (selisih tidak bermakna) |
+| **K4** | Konteks | `var1254` (BPS) | `SDG_1041_NOC_RT` (ILOSTAT) | 2 / 23 | **-47,554** (-48,220 s.d. -46,888) | `definisi berbeda` (selisih tidak bermakna) |
 
-Dari total 238 baris rekonsiliasi, terdapat **129 baris berpasangan** dan **109 baris tanpa pasangan** (karena perbedaan rentang tahun antarsumber), dengan nilai median selisih bermakna sebesar **-0,444 poin** dan **5 baris berstatus `belum terjelaskan`** yang dilengkapi dugaan penyebab serta bukti metadata.
+Penjelasan setiap kategori pada 129 baris berpasangan (median selisih bermakna keseluruhan **-0,444 poin**):
+- **`definisi berbeda` (103 baris — P1 dan seluruh pasangan konteks K1–K4):** Pada P1, kemiskinan absolut BPS (garis kebutuhan dasar pengeluaran Susenas) dibandingkan dengan kemiskinan relatif WDI (50% median pendapatan/konsumsi PPP 2021). Pada K1–K4, indikator akses layanan dasar (`var2016`) dan rasio pajak terhadap PDB (`var1254`) tidak memiliki padanan konseptual langsung dengan cakupan perlindungan sosial maupun pangsa pendapatan tenaga kerja ILOSTAT sehingga ditandai `selisih_bermakna = False`.
+- **`metode berbeda` (kategori sekunder pada 6 baris P1):** Susenas BPS mengukur konsumsi rumah tangga dua kali setahun (Maret/September), sedangkan WDI menggunakan estimasi distribusi kesejahteraan tahunan berbasis survei yang dikonversi ke PPP 2021.
+- **`cakupan berbeda` (21 baris pada P2):** Seri `SDG_0111_SEX_AGE_RT` ILOSTAT hanya mencakup penduduk bekerja usia 15+ tahun (tidak termasuk anak-anak dan pengangguran), sedangkan `SI.POV.DDAY` WDI mencakup seluruh populasi nasional.
+- **`belum terjelaskan` (5 baris pada P2):** Pada lima titik tahun/rincian tertentu, angka pekerja miskin ILOSTAT tercatat lebih tinggi dibanding tingkat kemiskinan total WDI melampaui toleransi 1 poin persentase. Dugaan penyebabnya adalah perbedaan edisi garis kemiskinan ekstrem PPP (US$2,15 vs US$3,00), penggunaan model ekonometrik ILO pada tahun non-survei, atau perbedaan struktur demografis subpopulasi pekerja (bukti tersimpan pada kolom `dugaan` dan `bukti` di `rekonsiliasi_nasional.parquet`).
 
 ## Validasi dan reproduksibilitas
 
@@ -58,7 +65,7 @@ Validasi otomatis dijalankan melalui `validasi.jalankan(silver, gold)` di akhir 
 1. **Aturan Silver (5 aturan):** kelengkapan 11 kolom wajib & kecocokan hash lineage (`silver_skema_minimal`), rentang 0–100 untuk satuan persen (`silver_nilai_persen_0_100`), keabsahan kode wilayah 9999 dan provinsi (`silver_wilayah_kode_valid`), keseragaman satuan per seri (`silver_satuan_seragam_per_seri`), dan kelengkapan label rincian (`silver_rincian_terisi`).
 2. **Aturan Gold & Rekonsiliasi (6 aturan):** keberadaan seluruh tabel utama Gold (`gold_tabel_terbentuk`), keunikan kunci panel panjang dan lebar (`gold_kunci_panel_unik`), konsistensi satu satuan per indikator (`gold_satuan_satu_per_indikator`), keterlacakan dan kesamaan nilai setiap sel Gold terhadap Silver (`gold_sel_berpasangan_silver`), keunikan kunci tabel nasional (`gold_nasional_kunci_unik`), serta kelengkapan kategori sah dan konsistensi perhitungan selisih pada seluruh 129 baris rekonsiliasi berpasangan (`gold_rekonsiliasi_kategori_valid`).
 
-Seluruh **11/11 aturan lolos** tanpa pelanggaran. Eksekusi `python pipeline.py` dari awal hingga validasi Gold selesai dalam **~7,0 detik** (ekstraksi 0,3 dtk, Silver 4,6 dtk, Gold & SQL 1,9 dtk, validasi 0,2 dtk) dan menghasilkan berkas Silver, panel Gold, serta tabel rekonsiliasi yang identik pada pengujian ulang dari klon bersih.
+Seluruh **11/11 aturan lolos** tanpa pelanggaran. Pada uji reproduksi dari klon bersih (`git clone` ke direktori baru), `python unduh_data.py --kasus 16` selesai dalam **7,44 detik** (18 berkas cocok dengan `MANIFEST.csv`) dan `python pipeline.py` selesai dalam **71,70 detik** (total **79,14 detik**), menghasilkan seluruh berkas Silver, panel Gold, dan tabel rekonsiliasi yang identik.
 
 ## Pembagian kerja
 | Anggota | NIM | Komponen | Tugas sampingan | Bagian laporan yang ditulis |
